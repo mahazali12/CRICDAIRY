@@ -231,11 +231,11 @@ function setup(){
  $('historySearch').oninput=renderHistory;
  $('addTournament').onclick=()=>{const n=$('tournamentName').value.trim();if(n){state.tournaments.push({id:uid(),name:n});$('tournamentName').value='';save()}};
  $('exportJson').onclick=exportJson;$('restoreJson').onchange=restoreJson;$('exportCsv').onclick=exportCsv;
- $('reportPrint').onclick=()=>{const id=$('reportMatch').value;if(id){currentId=id;page('scorer');setTimeout(()=>window.print(),250)}};
- $('reportImage').onclick=()=>{const id=$('reportMatch').value;if(!id)return toast('Select a match first');currentId=id;page('scorer');downloadScoreImage()};
+ $('reportPrint').onclick=()=>{const m=state.matches.find(item=>item.id===$('reportMatch').value);if(!m||m.status!=='completed')return toast('Select a completed match first');currentId=m.id;page('scorer');setTimeout(()=>window.print(),250)};
+ $('reportImage').onclick=()=>{const m=state.matches.find(item=>item.id===$('reportMatch').value);if(!m||m.status!=='completed')return toast('Select a completed match first');currentId=m.id;page('scorer');downloadScoreImage()};
  $('closeScoreImage').onclick=()=>$('scoreImageDialog').close();
  $('shareScoreImage').onclick=shareScoreImage;
- $('shareScorecard').onclick=()=>$('shareScorecardDialog').showModal();
+ $('shareScorecard').onclick=openShareScorecardDialog;
  $('shareScoreImageOption').onclick=()=>{$('shareScorecardDialog').close();downloadScoreImage()};
  $('shareScorePdfOption').onclick=()=>{$('shareScorecardDialog').close();shareScorecardPdf()};
  $('closeShareScorecard').onclick=()=>$('shareScorecardDialog').close();
@@ -618,10 +618,11 @@ function renderScorer(){const m=activeMatch();if(!m)return;const inn=getInnings(
   card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openPlayerChangeDialog(card.dataset.playerSlot)}};
  });
  const rrr=liveChase&&m.overs&&inn.legal<m.overs*6?((Math.max(0,target-inn.runs))/((m.overs*6-inn.legal)/6)).toFixed(2):'—';
- $('liveInsights').innerHTML=`${liveChase?`<div><small>REQUIRED RR</small><b>${rrr}</b></div>`:''}<div><small>PARTNERSHIP</small><b>${inn.partnership||0} (${inn.partnershipBalls||0} balls)</b></div>`;
+ $('liveInsights').innerHTML=`${liveChase?`<div><small>REQUIRED RR</small><b>${rrr}</b></div>`:''}<div><small>PARTNERSHIP</small><b>${inn.partnership||0} (${inn.partnershipBalls||0} balls)</b></div><div><small>SINCE LAST BOUNDARY</small><b>${sinceLastBoundary(inn)}</b></div>`;
  document.querySelector('.scoring-layout')?.classList.toggle('compact-scoring',state.settings.scoringLayout==='compact');$('normalLayoutBtn')?.classList.toggle('active',state.settings.scoringLayout!=='compact');$('compactLayoutBtn')?.classList.toggle('active',state.settings.scoringLayout==='compact');
  $('playerOfMatchBtn').classList.toggle('hidden',m.status!=='completed');
  $('playerOfMatchBtn').textContent=m.playerOfMatch?'Change Player of the Match':'Select Player of the Match';
+ $('shareScorecard').classList.toggle('hidden',m.status!=='completed');
  $('scoringLayout').classList.toggle('hidden',inningsBreak||m.status!=='live');
  $('overByOverPanel').classList.toggle('hidden',m.status!=='completed');if(m.status==='completed')renderOverByOver(m);
  renderScorecard(inn);
@@ -643,6 +644,19 @@ function dismissalText(stats){
  return kind;
 }
 function renderScorecard(inn,targetId='scorecard'){const rows=Object.entries(inn.batters).map(([id,s])=>`<tr><td>${esc(playerName(id))}</td><td>${s.runs}</td><td>${s.balls}</td><td>${s.fours}</td><td>${s.sixes}</td><td>${s.balls?(s.runs/s.balls*100).toFixed(1):'0.0'}</td><td>${esc(dismissalText(s))}</td></tr>`).join('');const br=Object.entries(inn.bowlers).map(([id,s])=>`<tr><td>${esc(playerName(id))}</td><td>${Math.floor(s.legal/6)}.${s.legal%6}</td><td>${s.maidens}</td><td>${s.runs}</td><td>${s.wickets}</td><td>${s.legal?(s.runs/(s.legal/6)).toFixed(2):'0.00'}</td></tr>`).join('');const m=activeMatch(),award=m?.playerOfMatch?`<p class="player-of-match-award"><b>Player of the Match:</b> ${esc(playerName(m.playerOfMatch))}</p>`:'';$(targetId).innerHTML=`<h3>${esc(team(inn.batting)?.name||'Batting')} — ${inn.runs}/${inn.wickets}</h3><div class="table-wrap"><table><thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th><th>Dismissal</th></tr></thead><tbody>${rows||'<tr><td colspan="7">No batting data yet</td></tr>'}</tbody></table></div><h3>Bowling</h3><div class="table-wrap"><table><thead><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr></thead><tbody>${br||'<tr><td colspan="6">No bowling data yet</td></tr>'}</tbody></table></div><p class="hint">Extras: ${Object.entries(inn.extras).map(([k,v])=>`${k} ${v}`).join(' • ')}</p>${award}`}
+function sinceLastBoundary(inn){
+ const balls=Array.isArray(inn.balls)?inn.balls:[];
+ let lastBoundary=-1;
+ for(let i=balls.length-1;i>=0;i--)if(Number(balls[i].runs)===4||Number(balls[i].runs)===6){lastBoundary=i;break}
+ const since=balls.slice(lastBoundary+1);
+ const runs=since.reduce((sum,ball)=>sum+(Number(ball.total)||0),0);
+ const legalBalls=since.filter(ball=>ball.legal).length;
+ return `${runs} runs · ${legalBalls} balls`;
+}
+function openShareScorecardDialog(){
+ if(activeMatch()?.status!=='completed')return toast('Scorecards can be shared after the match is complete');
+ $('shareScorecardDialog').showModal();
+}
 function openFirstInningsDialog(){const m=activeMatch();if(!m?.innings?.[0])return toast('First innings scorecard is unavailable');renderScorecard(m.innings[0],'firstInningsScorecard');$('firstInningsDialog').showModal()}
 function renderOverByOver(m){
  $('overByOverContent').innerHTML=(m.innings||[]).map((inn,index)=>{
@@ -691,6 +705,7 @@ function scorecardSvg(m,inn){
 }
 function downloadScoreImage(){
  const m=activeMatch();if(!m)return toast('Open a match first');
+ if(m.status!=='completed')return toast('Scorecards can be shared after the match is complete');
  const url=URL.createObjectURL(new Blob([scorecardSvg(m,getInnings(m))],{type:'image/svg+xml;charset=utf-8'})),image=new Image();
  image.onload=()=>{
   const scale=2,canvas=document.createElement('canvas');canvas.width=image.naturalWidth*scale;canvas.height=image.naturalHeight*scale;
@@ -709,6 +724,7 @@ function downloadScoreImage(){
  image.src=url;
 }
 async function shareScoreImage(){
+ if(activeMatch()?.status!=='completed')return toast('Scorecards can be shared after the match is complete');
  if(!scoreImageBlob)return toast('Preview a scorecard first');
  if(!navigator.share||!navigator.canShare)return toast('Direct image sharing is not available here. Save the PNG and share it from your device.');
  const m=activeMatch();
@@ -758,6 +774,7 @@ function createScorecardPdf(m,inn){
 }
 async function shareScorecardPdf(){
  const m=activeMatch();if(!m)return toast('Open a match first');
+ if(m.status!=='completed')return toast('Scorecards can be shared after the match is complete');
  try{
   const pdf=await createScorecardPdf(m,getInnings(m)),filename=`${(m.title||'match').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'match'}-scorecard.pdf`,file=new File([pdf],filename,{type:'application/pdf'});
   if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:m.title||'Cricket scorecard'});toast('Scorecard PDF shared');return}
@@ -770,10 +787,11 @@ function renderRecentMatches(){const recent=state.matches.slice(0,5);const list=
 function matchCard(m){
  const scores=(m.teams||[]).map(id=>{const t=team(id),inn=(m.innings||[]).find(x=>x.batting===id);return `<div class="match-side"><span class="team-mark">${esc((t?.name||'?').slice(0,1).toUpperCase())}</span><div class="match-team-name"><b>${esc(t?.name||'Team')}</b><small>${inn?`${Math.floor(inn.legal/6)}.${inn.legal%6} overs`: 'Yet to bat'}</small></div><strong>${inn?`${inn.runs}/${inn.wickets}`:'—'}</strong></div>`}).join('');
  const live=m.status==='live';
+ const completed=m.status==='completed';
  const award=m.playerOfMatch?`<small class="match-award">Player of the Match: ${esc(playerName(m.playerOfMatch))}</small>`:'';
- return `<article class="match-card"><div class="match-card-top"><span class="match-status ${live?'is-live':'is-completed'}">${live?'● LIVE':'✓ COMPLETED'}</span><span>${esc(m.format)}${m.venue?` · ${esc(m.venue)}`:''}</span></div><h3>${esc(m.title)}</h3><div class="match-scoreboard">${scores}</div><div class="match-card-bottom"><div><small>${esc(m.result||m.date||'Match in progress')}</small>${award}</div><button data-open="${esc(m.id)}" class="ghost">${live?'Open scorer':'View scorecard'} →</button></div></article>`;
+ return `<article class="match-card"><div class="match-card-top"><span class="match-status ${live?'is-live':'is-completed'}">${live?'● LIVE':completed?'✓ COMPLETED':'Match'}</span><span>${esc(m.format)}${m.venue?` · ${esc(m.venue)}`:''}</span></div><h3>${esc(m.title)}</h3><div class="match-scoreboard">${scores}</div><div class="match-card-bottom"><div><small>${esc(m.result||m.date||'Match in progress')}</small>${award}</div><div class="actions match-card-actions"><button data-open="${esc(m.id)}" class="ghost">${live?'Open scorer':'View scorecard'} →</button>${completed?`<button data-share-match="${esc(m.id)}" class="primary">Share</button>`:''}</div></div></article>`;
 }
-function bindCards(){document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{currentId=b.dataset.open;page('scorer')})}
+function bindCards(){document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{currentId=b.dataset.open;page('scorer')});document.querySelectorAll('[data-share-match]').forEach(b=>b.onclick=()=>{const match=state.matches.find(item=>item.id===b.dataset.shareMatch);if(!match||match.status!=='completed')return toast('Scorecards can be shared after the match is complete');currentId=match.id;page('scorer');openShareScorecardDialog()})}
 function renderLive(){$('liveMatches').innerHTML=state.matches.filter(m=>m.status==='live').map(matchCard).join('')||'No live matches.';bindCards()}
 function renderHistory(){const q=($('historySearch')?.value||'').toLowerCase();const arr=state.matches.filter(m=>(m.title+' '+m.venue+' '+m.teams.map(id=>team(id)?.name).join(' ')).toLowerCase().includes(q));$('historyList').innerHTML=arr.map(matchCard).join('')||'No matching matches.';bindCards()}
 function renderTeams(){$('teamList').innerHTML=state.teams.map(t=>`<div class="player-row"><b>${esc(t.name)}</b><small>${t.managed===false?'Opponent • match scoring':'Managed team'} • ${playersFor(t.id).length} players</small></div>`).join('')||'<p class="muted">No teams added.</p>';$('playerList').innerHTML=state.players.map(p=>`<div class="player-row">${p.photo?`<img src="${p.photo}">`:'<span>🏏</span>'}<div><b>${esc(p.name)}</b><small>${esc(team(p.teamId)?.name||'')} • ${esc(p.role)}</small></div></div>`).join('')||'<p class="muted">No players added.</p>'}
@@ -798,7 +816,7 @@ function renderTeamHistory(teamId){
   const opponent=(m.teams||[]).find(id=>id!==teamId),score=(m.innings||[]).map(inn=>`${team(inn.batting)?.name||'Team'} ${inn.runs}/${inn.wickets} (${Math.floor((Number(inn.legal)||0)/6)}.${(Number(inn.legal)||0)%6})`).join(' · ')||'No innings recorded';
   const own=m.innings?.find(i=>i.batting===teamId),other=m.innings?.find(i=>i.batting!==teamId);
   const outcome=m.status==='live'?'In progress':own&&other?(own.runs===other.runs?'Tie':own.runs>other.runs?'Won':'Lost'):(m.result||'Completed');
-  return `<tr><td>${esc(m.date||'—')}</td><td>${esc(m.title||'Match')}</td><td>${esc(team(opponent)?.name||'—')}</td><td>${esc(score)}</td><td>${esc(outcome)}</td><td><button class="ghost" data-open="${esc(m.id)}">Scorecard</button></td></tr>`;
+  return `<tr><td>${esc(m.date||'—')}</td><td>${esc(m.title||'Match')}</td><td>${esc(team(opponent)?.name||'—')}</td><td>${esc(score)}</td><td>${esc(outcome)}</td><td>${matchActionButtons(m)}</td></tr>`;
  }).join('');
  table.innerHTML=matches.length?`<table><thead><tr><th>Date</th><th>Match</th><th>Opponent</th><th>Innings scores</th><th>Result</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:'<p class="muted">No matches recorded for this team yet.</p>';
  bindCards();
@@ -877,12 +895,13 @@ function renderPlayerHistory(playerId){
  const rows=matches.map(m=>{
   const batLines=(m.innings||[]).filter(i=>i.batters?.[playerId]).map(i=>{const s=i.batters[playerId];return `${team(i.batting)?.name||'Team'} ${s.runs} (${s.balls})${s.out?' out':' not out'}`});
   const bowlLines=(m.innings||[]).filter(i=>i.bowlers?.[playerId]).map(i=>{const s=i.bowlers[playerId];return `${team(i.bowling)?.name||'Team'} ${Math.floor((Number(s.legal)||0)/6)}.${(Number(s.legal)||0)%6} ov, ${s.runs} R, ${s.wickets} W`});
-  return `<tr><td>${esc(m.date||'—')}</td><td>${esc(m.title||'Match')}</td><td>${esc(batLines.join(' · ')||'Did not bat')}</td><td>${esc(bowlLines.join(' · ')||'Did not bowl')}</td><td>${esc(m.result||(m.status==='live'?'In progress':'Completed'))}</td><td><button class="ghost" data-open="${esc(m.id)}">Scorecard</button></td></tr>`;
+  return `<tr><td>${esc(m.date||'—')}</td><td>${esc(m.title||'Match')}</td><td>${esc(batLines.join(' · ')||'Did not bat')}</td><td>${esc(bowlLines.join(' · ')||'Did not bowl')}</td><td>${esc(m.result||(m.status==='live'?'In progress':'Completed'))}</td><td>${matchActionButtons(m)}</td></tr>`;
  }).join('');
  table.innerHTML=matches.length?`<table><thead><tr><th>Date</th><th>Match</th><th>Batting</th><th>Bowling</th><th>Result</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:'<p class="muted">No matches recorded for this player yet.</p>';
  bindCards();
 }
 function careerMetrics(entries){return entries.map(([label,value])=>`<div><small>${esc(label)}</small><b>${esc(value)}</b></div>`).join('')}
+function matchActionButtons(m){return `<button class="ghost" data-open="${esc(m.id)}">Scorecard</button>${m.status==='completed'?` <button class="ghost" data-share-match="${esc(m.id)}">Share</button>`:''}`}
 function renderTournaments(){
  $('tournamentList').innerHTML=state.tournaments.map(t=>`<div class="tournament-row"><span class="tournament-icon">🏆</span><div><b>${esc(t.name)}</b><small>Cricket competition</small></div></div>`).join('')||'<p class="muted">No tournaments yet. Create one to get started.</p>';
  const stats=new Map();
@@ -902,7 +921,7 @@ function renderTournaments(){
  const body=rows.length?rows.map((r,i)=>`<tr class="${i===0?'top-team':''}"><td>${i===0?'<span class="rank-star">★</span>':'#'+(i+1)}</td><td><span class="standings-team"><span class="team-mark">${esc((team(r.id)?.name||'?').slice(0,1).toUpperCase())}</span><b>${esc(team(r.id)?.name||'Team')}</b></span></td><td>${r.played}</td><td>${r.wins}</td><td>${r.losses}</td><td><b>${r.points}</b></td><td>${r.nrr===null?'—':`${r.nrr>=0?'+':''}${r.nrr.toFixed(2)}`}</td></tr>`).join(''):'<tr><td colspan="7" class="standings-empty">Standings will appear after a completed match.</td></tr>';
  $('pointsTable').innerHTML=`<div class="standings-heading"><div><h3>🏆 Points Table</h3><p>Based on completed matches recorded on this device</p></div><span class="standings-live">● UPDATED</span></div><div class="table-wrap standings-table"><table><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>L</th><th>Pts</th><th>NRR</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
-function fillReportSelect(){$('reportMatch').innerHTML=state.matches.map(m=>`<option value="${m.id}">${esc(m.title)} — ${esc(m.status)}</option>`).join('')}
+function fillReportSelect(){const completed=state.matches.filter(m=>m.status==='completed'),select=$('reportMatch');select.innerHTML=completed.map(m=>`<option value="${m.id}">${esc(m.title)} — Completed</option>`).join('')||'<option value="">No completed matches</option>';$('reportPrint').disabled=!completed.length;$('reportImage').disabled=!completed.length}
 function exportJson(){const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});download(blob,'cricdairy-backup-'+new Date().toISOString().slice(0,10)+'.json');toast('Backup downloaded')}
 function restoreJson(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=normalizeState(normalizeTeamOwnership(Store.normalize(JSON.parse(r.result)),isSingleTeamAccount()));if(!confirm('Replace current local data with this backup?'))return;state=d;save();toast('Backup restored')}catch(err){toast('Invalid backup file: '+err.message)}};r.readAsText(f);e.target.value=''}
 function exportCsv(){const rows=[['Match','Team A','Team B','Format','Status','Innings 1','Innings 2','Result'],...state.matches.map(m=>[m.title,team(m.teams[0])?.name,team(m.teams[1])?.name,m.format,m.status,`${m.innings[0]?.runs}/${m.innings[0]?.wickets}`,`${m.innings[1]?.runs??''}/${m.innings[1]?.wickets??''}`,m.result||''])];const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n');download(new Blob(['\ufeff'+csv],{type:'text/csv'}),'cricdairy-matches.csv')}
