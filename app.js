@@ -366,7 +366,7 @@ function openStartingPlayersDialog(){
  const m=activeMatch();if(!m||m.status!=='live')return;const inn=getInnings(m);
  fillPlayerPick('startStriker',matchPlayers(m,inn.batting),'');
  fillPlayerPick('startNon',matchPlayers(m,inn.batting),'');
- fillPlayerPick('startBowler',matchPlayers(m,inn.bowling),'');
+ fillBowlerPick('startBowler',m,inn,matchPlayers(m,inn.bowling),'');
  $('startingPlayersDialog').showModal();
 }
 function confirmStartingPlayers(){
@@ -375,6 +375,7 @@ function confirmStartingPlayers(){
  if(!striker||!non||!bowlerId)return toast('Select striker, non-striker and bowler');
  if(striker===non)return toast('Choose two different batters');
  if(!matchPlayers(m,getInnings(m).batting).some(p=>p.id===striker)||!matchPlayers(m,getInnings(m).batting).some(p=>p.id===non)||!matchPlayers(m,getInnings(m).bowling).some(p=>p.id===bowlerId))return toast('Select players from the batting and bowling teams');
+ if(bowlerAtLimit(m,getInnings(m),bowlerId))return toast(`${playerName(bowlerId)} has reached the ${bowlerOverLimit(m)}-over limit`);
  m.striker=striker;m.non=non;m.bowler=bowlerId;save();renderScorer();$('startingPlayersDialog').close();toast('Match started');
 }
 function openNextPendingSelection(){
@@ -387,14 +388,22 @@ function openPlayerChangeDialog(slot,automatic=false){
  if(m.inningsBreak||!['striker','non','bowler'].includes(slot))return;
  const inn=getInnings(m),teamId=slot==='bowler'?inn.bowling:inn.batting;
  const candidates=matchPlayers(m,teamId).filter(p=>{
- if(slot==='bowler')return !((automatic||m.pendingSelections?.[0]==='bowler')&&p.id===m.pendingPreviousBowler);
+ if(slot==='bowler')return !bowlerAtLimit(m,inn,p.id)&&!((automatic||m.pendingSelections?.[0]==='bowler')&&p.id===m.pendingPreviousBowler);
  const other=slot==='striker'?m.non:m.striker;
  return p.id!==other&&(p.id===m[slot]||(!inn.batters[p.id]||!inn.batters[p.id].out));
  });
- if(!candidates.length)return toast(slot==='bowler'?'No eligible bowlers are available; add a player to the bowling team.':'No eligible batters are available; add a player to the batting team.');
+ if(!candidates.length){
+  if(slot==='bowler'){
+   const max=bowlerOverLimit(m),canStillBowl=matchPlayers(m,teamId).some(p=>!bowlerAtLimit(m,inn,p.id));
+   return toast(max!==null&&!canStillBowl?`All bowlers have reached the ${max}-over limit; add a player to the bowling team.`:'No eligible different bowler is available; add a player to the bowling team.');
+  }
+  return toast('No eligible batters are available; add a player to the batting team.');
+ }
  $('playerChangeTitle').textContent=slot==='bowler'?(automatic?'Select next bowler':'Change bowler'):automatic?'Select next batter':`Change ${slot==='striker'?'striker':'non-striker'}`;
  $('savePlayerChange').textContent=automatic?(slot==='bowler'?'Select bowler':'Select batter'):'Use player';
- $('playerChangeDialog').dataset.slot=slot;fillPlayerPick('playerChangeSelect',candidates,m[slot]||'');
+ $('playerChangeDialog').dataset.slot=slot;
+ if(slot==='bowler')fillBowlerPick('playerChangeSelect',m,inn,candidates,m[slot]||'');
+ else fillPlayerPick('playerChangeSelect',candidates,m[slot]||'');
  $('playerChangeDialog').showModal();
 }
 function openAddMatchPlayerDialog(fromStartingPlayers=false){
@@ -433,6 +442,7 @@ function confirmPlayerChange(){
  }
  if(!matchPlayers(m,slot==='bowler'?inn.bowling:inn.batting).some(p=>p.id===id))return toast('Select a player from the correct match team');
  if(slot==='bowler'&&m.pendingSelections?.[0]==='bowler'&&id===m.pendingPreviousBowler)return toast('Choose a different bowler for the new over');
+ if(slot==='bowler'&&bowlerAtLimit(m,inn,id))return toast(`${playerName(id)} has reached the ${bowlerOverLimit(m)}-over limit`);
  m[slot]=id;
  if(m.pendingSelections?.[0]===slot){m.pendingSelections.shift();if(!m.pendingSelections.length){delete m.pendingSelections;delete m.pendingPreviousBowler}}
  save();renderScorer();$('playerChangeDialog').close();toast(`${slot==='bowler'?'Bowler':slot==='striker'?'Batter': 'Batter'} selected`);
@@ -440,6 +450,18 @@ function confirmPlayerChange(){
 }
 function newInnings(bat,bowl){return {batting:bat,bowling:bowl,runs:0,wickets:0,legal:0,balls:[],batters:{},bowlers:{},extras:{wide:0,noball:0,bye:0,legbye:0,overthrow:0,penalty:0},partnership:0,partnershipBalls:0}}
 function getInnings(m){const inn=m.innings[m.current];if(!inn.extras)inn.extras={};if(!Object.prototype.hasOwnProperty.call(inn.extras,'overthrow'))inn.extras.overthrow=0;if(!Number.isFinite(inn.partnershipBalls))inn.partnershipBalls=0;return inn}
+function bowlerOverLimit(m){
+ const formatCaps={T10:2,T20:4,'ODI 50 Overs':10},formatCap=formatCaps[m.format];
+ if(!formatCap)return null;
+ const overs=Number(m.overs);
+ return Number.isFinite(overs)&&overs>0?Math.min(formatCap,Math.ceil(overs/5)):formatCap;
+}
+function bowlerAtLimit(m,inn,id){const limit=bowlerOverLimit(m);return limit!==null&&(Number(inn.bowlers?.[id]?.legal)||0)>=limit*6}
+function fillBowlerPick(id,m,inn,players,selected){
+ const limit=bowlerOverLimit(m);
+ if(limit===null)return fillPlayerPick(id,players,selected);
+ $(id).innerHTML='<option value="">Select player</option>'+players.map(p=>{const legal=Number(inn.bowlers?.[p.id]?.legal)||0;return `<option value="${p.id}" ${p.id===selected?'selected':''}>${esc(p.name)} — ${Math.floor(legal/6)}.${legal%6}/${limit} overs</option>`}).join('');
+}
 function batter(inn,id){if(!inn.batters[id])inn.batters[id]={runs:0,balls:0,fours:0,sixes:0,out:false,dismissal:''};return inn.batters[id]}
 function bowler(inn,id){if(!inn.bowlers[id])inn.bowlers[id]={legal:0,runs:0,wickets:0,maidens:0,wides:0,noballs:0};return inn.bowlers[id]}
 function snapshot(m){undoStack.push(JSON.stringify(m));if(undoStack.length>40)undoStack.shift()}
@@ -447,6 +469,7 @@ function addBall(runs,type='run',extraRuns=0,legal=true,offBat=false,noBallExtra
  const m=activeMatch();if(!m||m.status!=='live'||m.inningsBreak)return;const inn=getInnings(m);
  if(!m.striker||!m.non||!m.bowler)return toast('Select striker, non-striker and bowler first');
  if(!['run','wide','noball','bye','legbye','overthrow','penalty'].includes(type))return toast('Unsupported scoring type');
+ if(bowlerAtLimit(m,inn,m.bowler))return toast(`${playerName(m.bowler)} has reached the ${bowlerOverLimit(m)}-over limit`);
  snapshot(m);
  const bat=batter(inn,m.striker),bw=bowler(inn,m.bowler);
  const noBallByes=type==='noball'&&['bye','legbye'].includes(noBallExtraType),overthrowByes=type==='overthrow'&&['bye','legbye'].includes(overthrowRunType);
@@ -533,6 +556,7 @@ function confirmWicket(){
 function wicket(kind,outId,_nextBatter=null,fielderId=null){
  const m=activeMatch();if(!m||m.inningsBreak)return;const inn=getInnings(m);
  if(!m.striker||!m.non||!m.bowler)return toast('Select both batters and a bowler first');
+ if(bowlerAtLimit(m,inn,m.bowler))return toast(`${playerName(m.bowler)} has reached the ${bowlerOverLimit(m)}-over limit`);
  if(outId!==m.striker&&outId!==m.non)return toast('Select a batter currently at the crease');
  const needsIncoming=inn.wickets<9;
  const candidates=matchPlayers(m,inn.batting).filter(p=>p.id!==m.striker&&p.id!==m.non&&!inn.batters[p.id]);
@@ -611,8 +635,8 @@ function renderScorer(){const m=activeMatch();if(!m)return;const inn=getInnings(
   const pl=state.players.find(p=>p.id===id),photo=pl?.photo||'',slot=isStrike?'striker':'non',role=isStrike?'striker':'non-striker',sr=stats.balls?(stats.runs/stats.balls*100).toFixed(1):'0.0';
   return `<article class="batter-card ${isStrike?'is-striker':''}" data-player-slot="${slot}" role="button" tabindex="0" aria-label="Change ${role}"><div class="player-photo-wrap">${photo?`<img class="live-player-photo" src="${photo}" alt="">`:`<div class="live-player-photo photo-placeholder">${esc((pl?.name||'?').slice(0,1).toUpperCase())}</div>`}${isStrike?'<span class="strike-star">★</span>':''}</div><div class="batter-details"><small>${isStrike?'STRIKER':'NON-STRIKER'}</small><b>${esc(pl?.name||'Select batsman')}</b><strong>${stats.runs} <small>(${stats.balls})</small></strong><span>${stats.fours||0}×4 · ${stats.sixes||0}×6 · SR ${sr}</span></div></article>`;
  };
- const bowlerPhoto=state.players.find(p=>p.id===m.bowler)?.photo||'';const economy=bo.legal?(bo.runs/(bo.legal/6)).toFixed(2):'0.00';
- $('advancedPlayers').innerHTML=`<div class="batter-pair">${batterCard(m.striker,bs,true)}${batterCard(m.non,ns,false)}</div><article class="bowler-card" data-player-slot="bowler" role="button" tabindex="0" aria-label="Change bowler"><div>${bowlerPhoto?`<img class="live-bowler-photo" src="${bowlerPhoto}" alt="">`:'<div class="live-bowler-photo photo-placeholder">🏏</div>'}</div><div><small>BOWLER</small><b>${esc(playerName(m.bowler))}</b><span>${Math.floor(bo.legal/6)}.${bo.legal%6} overs · ${bo.maidens||0} M · ${bo.runs} R · ${bo.wickets} W · Econ ${economy}</span></div></article>`;
+ const bowlerPhoto=state.players.find(p=>p.id===m.bowler)?.photo||'';const economy=bo.legal?(bo.runs/(bo.legal/6)).toFixed(2):'0.00',bowlerLimit=bowlerOverLimit(m),bowlerOvers=`${Math.floor(bo.legal/6)}.${bo.legal%6}${bowlerLimit===null?'':`/${bowlerLimit}`} overs`;
+ $('advancedPlayers').innerHTML=`<div class="batter-pair">${batterCard(m.striker,bs,true)}${batterCard(m.non,ns,false)}</div><article class="bowler-card" data-player-slot="bowler" role="button" tabindex="0" aria-label="Change bowler"><div>${bowlerPhoto?`<img class="live-bowler-photo" src="${bowlerPhoto}" alt="">`:'<div class="live-bowler-photo photo-placeholder">🏏</div>'}</div><div><small>BOWLER</small><b>${esc(playerName(m.bowler))}</b><span>${bowlerOvers} · ${bo.maidens||0} M · ${bo.runs} R · ${bo.wickets} W · Econ ${economy}</span></div></article>`;
  document.querySelectorAll('#advancedPlayers [data-player-slot]').forEach(card=>{
   card.onclick=()=>openPlayerChangeDialog(card.dataset.playerSlot);
   card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openPlayerChangeDialog(card.dataset.playerSlot)}};

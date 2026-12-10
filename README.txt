@@ -23,6 +23,7 @@ WHAT CHANGED
 - Ending the first innings saves the score and pauses at an innings-break screen; start the second innings when ready. Live matches reopen at the saved score after restarting the app.
 - The main live scoreboard no longer shows fall-of-wickets. Scorecard dismissals identify the bowler, and caught/run-out/stumped dismissals can optionally record a fielder.
 - After a wicket, the scorer prompts for a replacement batter; after a completed over, it prompts for a different bowler. The selection lists are restricted to the appropriate match team's squad.
+- T10 bowlers are limited to 2 overs, T20 bowlers to 4, and ODI bowlers to 10 (adjusted down for shorter scheduled innings). Bowlers who reach their cap are removed from selection; other match formats retain their existing behavior.
 - The live scorer shows projected score only in the first innings, required run rate only during the chase, partnership runs with balls, and legal balls since the last boundary. The first-innings card can be opened during the second innings. Over-by-over details are shown only after the match and are excluded from exports.
 - Share scorecard opens image and PDF choices. Image sharing uses the device share sheet when available; PDF sharing uses the share sheet when supported, otherwise downloads a PDF to share from the device.
 - Scorecard sharing is available only after a match is complete. Completed-match cards in Recent Matches, Match Results, history and team/player history include a Share shortcut; Reports & Backup also lists completed matches only.
