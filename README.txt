@@ -22,6 +22,8 @@ WHAT CHANGED
 - Add a missing player from the live scorer or opening-player dialog. The new player is saved to the team's roster and added to the current match squad.
 - Ending the first innings saves the score and pauses at an innings-break screen; start the second innings when ready. Live matches reopen at the saved score after restarting the app.
 - The main live scoreboard no longer shows fall-of-wickets. Scorecard dismissals identify the bowler, and caught/run-out/stumped dismissals can optionally record a fielder.
+- After a wicket, the scorer prompts for a replacement batter; after a completed over, it prompts for a different bowler. The selection lists are restricted to the appropriate match team's squad.
+- The installed app icon uses the CRICDAIRY display artwork in square 192x192 and 512x512 images. To replace it, replace assets/app-display.jpg, export square PNGs as assets/app-icon-192.png and assets/app-icon-512.png, increment the CACHE version in sw.js, redeploy, then remove and reinstall the installed app if the old icon remains cached. The square icon uses a centered crop so the player stays prominent; keep the important subject near the center.
 - In the second innings, reaching the target automatically completes and saves the match, then opens the Player of the Match choice.
 - Matches and ball-by-ball updates are saved locally on this device, so Match History remains available offline. If local saving fails, the app displays an error.
 - Preview a selected match scorecard as a PNG, then share it through supported device apps or save the PNG to share manually. From Reports & Backup, you can also print and choose “Save as PDF.”
