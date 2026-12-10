@@ -503,10 +503,11 @@ function renderScorer(){const m=activeMatch();if(!m)return;const inn=getInnings(
   card.onclick=()=>openPlayerChangeDialog(card.dataset.playerSlot);
   card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openPlayerChangeDialog(card.dataset.playerSlot)}};
  });
- const crr=inn.legal?(inn.runs/(inn.legal/6)).toFixed(2):'0.00';const rrr=target&&m.overs&&inn.legal<m.overs*6?((Math.max(0,target-inn.runs))/((m.overs*6-inn.legal)/6)).toFixed(2):'—';const fow=inn.fow.length?inn.fow.map(x=>`${x.w}-${x.r}`).join(' · '):'—';
- $('liveInsights').innerHTML=`<div><small>CRR</small><b>${crr}</b></div><div><small>RRR</small><b>${rrr}</b></div><div><small>PARTNERSHIP</small><b>${inn.partnership||0}</b></div><div><small>FALL OF WICKETS</small><b>${esc(fow)}</b></div>`;
+ const rrr=target&&m.overs&&inn.legal<m.overs*6?((Math.max(0,target-inn.runs))/((m.overs*6-inn.legal)/6)).toFixed(2):'—';const fow=inn.fow.length?inn.fow.map(x=>`${x.w}-${x.r}`).join(' · '):'—';
+ $('liveInsights').innerHTML=`<div><small>REQUIRED RR</small><b>${rrr}</b></div><div><small>PARTNERSHIP</small><b>${inn.partnership||0}</b></div><div><small>FALL OF WICKETS</small><b>${esc(fow)}</b></div>`;
  document.querySelector('.scoring-layout')?.classList.toggle('compact-scoring',state.settings.scoringLayout==='compact');$('normalLayoutBtn')?.classList.toggle('active',state.settings.scoringLayout!=='compact');$('compactLayoutBtn')?.classList.toggle('active',state.settings.scoringLayout==='compact');
- $('overLog').innerHTML=inn.balls.length?inn.balls.map((x,i)=>`<span class="over-pill">${esc(x.text)}</span>${(i+1)%6===0?'<br>':''}`).join(''):'No deliveries yet.';
+ let legalBefore=0;const ballsWithOver=inn.balls.map(ball=>{const over=Number.isInteger(ball.over)&&ball.over>=0?ball.over:Math.floor(legalBefore/6);if(ball.legal)legalBefore++;return {...ball,over}});const nextOver=Math.floor(inn.legal/6);const currentOver=inn.legal>0&&inn.legal%6===0?nextOver:ballsWithOver.length?ballsWithOver[ballsWithOver.length-1].over:nextOver;const currentOverBalls=ballsWithOver.filter(ball=>ball.over===currentOver);
+ $('currentOverTitle').textContent=`Current over · ${currentOver+1}`;$('overLog').innerHTML=currentOverBalls.length?currentOverBalls.map(ball=>`<span class="over-pill">${esc(ball.text)}</span>`).join(''):'Waiting for the first ball.';
  $('playerOfMatchBtn').classList.toggle('hidden',m.status!=='completed');
  $('playerOfMatchBtn').textContent=m.playerOfMatch?'Change Player of the Match':'Select Player of the Match';
  renderScorecard(inn);
