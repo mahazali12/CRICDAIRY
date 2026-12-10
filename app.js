@@ -10,8 +10,14 @@ function updateOfflineTag(){
  $('offlineTag').textContent=online?(controlled?'● OFFLINE READY':'◷ PREPARING OFFLINE'):'● OFFLINE MODE';
 }
 function hideSplash(){const splash=$('splashScreen');if(!splash)return;splash.classList.add('splash-hidden');setTimeout(()=>splash.remove(),500)}
-function page(p){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));document.querySelectorAll('.nav,.bottom-nav-item').forEach(x=>x.classList.toggle('active',x.dataset.page===p));if(p==='scorer')renderScorer();if(p==='teamplayerhistory')showCareerHistory('team')}
+function page(p){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));document.querySelectorAll('.nav,.bottom-nav-item').forEach(x=>x.classList.toggle('active',x.dataset.page===p));if(p==='scorer'&&currentId){state.settings.lastActiveMatchId=currentId;Store.save(state,cloudScope).catch(error=>toast(`Offline save failed: ${error.message}`))}if(p==='scorer')renderScorer();if(p==='teamplayerhistory')showCareerHistory('team')}
 function activeMatch(){return state.matches.find(m=>m.id===currentId)}
+function resumeCurrentMatch(){
+ const liveMatches=state.matches.filter(item=>item.status==='live'),match=liveMatches.find(item=>item.id===state.settings.lastActiveMatchId)||liveMatches.sort((a,b)=>(b.created||0)-(a.created||0))[0];
+ if(!match)return;
+ currentId=match.id;page('scorer');
+ if(!match.inningsBreak&&(!match.striker||!match.non||!match.bowler))openStartingPlayersDialog();
+}
 function team(id){return state.teams.find(t=>t.id===id)}
 function playersFor(teamId){return state.players.filter(p=>p.teamId===teamId)}
 function isSingleTeamAccount(){return cloudUser?.account?.single_team===true}
@@ -54,13 +60,13 @@ async function init(){
  cloudScope=session?.user?.id||offlineRecord?.userId||'local';
  state=normalizeState(await Store.init(cloudScope));
  $('matchDate').value=new Date().toISOString().slice(0,10);
- renderAll();setup();updateAccountUI();
+ renderAll();setup();restoreMatchSetupDraft();updateAccountUI();
  document.documentElement.dir='ltr';
- if(offlineBackupSession){renderAll();updateAccountUI();cloudStatus('Encrypted offline account copy opened. Changes stay on this phone until you sign in online.');hideSplash();return}
+ if(offlineBackupSession){renderAll();updateAccountUI();cloudStatus('Encrypted offline account copy opened. Changes stay on this phone until you sign in online.');resumeCurrentMatch();hideSplash();return}
  if(configured&&!session){$('login').classList.remove('hidden');hideSplash();return}
- if(session){cloudReady=true;if(session.offline){cloudStatus('Offline: showing this account’s saved device copy. Connect and tap Sync now to refresh.');hideSplash();return}try{await loadAccountData(session,false)}catch(error){cloudReady=false;renderAll();updateAccountUI();cloudStatus('Cloud backup could not be loaded: '+error.message+' This device’s saved copy is still open.');}}
+ if(session){cloudReady=true;if(session.offline){cloudStatus('Offline: showing this account’s saved device copy. Connect and tap Sync now to refresh.');resumeCurrentMatch();hideSplash();return}try{await loadAccountData(session,false)}catch(error){cloudReady=false;renderAll();updateAccountUI();cloudStatus('Cloud backup could not be loaded: '+error.message+' This device’s saved copy is still open.');}}
  else if(configured){$('login').classList.remove('hidden')}
- hideSplash();
+ resumeCurrentMatch();hideSplash();
 }
 async function loadAccountData(user,allowLocalImport){
  const account=await Cloud.getAccount(user),remote=await Cloud.getData(user);
@@ -83,7 +89,8 @@ async function loadAccountData(user,allowLocalImport){
  nextState=normalizeTeamOwnership(nextState,account.single_team);
  delete nextState.settings.login;delete nextState.settings.password;
  user.account=account;cloudUser=user;cloudScope=user.user.id;cloudReady=true;cloudDirty=false;offlineBackupSession=false;currentId=null;state=nextState;
- await Store.save(state,cloudScope);renderAll();$('login').classList.add('hidden');
+ await Store.save(state,cloudScope);renderAll();restoreMatchSetupDraft();$('login').classList.add('hidden');
+ resumeCurrentMatch();
  updateAccountUI();
  if(shouldUpload){cloudDirty=true;await syncCloudNow(true);toast('This device’s data was added to your cloud account')}
  else cloudStatus(remote?'Cloud backup loaded on this device.':'Cloud account ready; make a change or tap Sync now to create its first backup.');
@@ -187,7 +194,14 @@ function setup(){
  $('addTeam').onclick=()=>{if(addTeam($('newTeamName').value))toast('Team added');$('newTeamName').value=''};
  $('addQuickTeam').onclick=()=>{const managed=!isSingleTeamAccount()||managedTeamCount()===0,n=prompt(managed?'Team name':'Opponent team name');if(n){addTeam(n,managed);fillTeamSelects()}};
  $('addPlayer').onclick=async()=>{const name=$('newPlayerName').value.trim(),teamId=$('playerTeam').value;if(!name||!teamId)return toast('Enter player name and team');let photo='';const f=$('playerPhoto').files[0];if(f)photo=await new Promise(r=>{const rd=new FileReader();rd.onload=()=>r(rd.result);rd.readAsDataURL(f)});state.players.push({id:uid(),name,teamId,role:$('playerRole').value,photo,stats:{runs:0,balls:0,wickets:0,matches:0}});$('newPlayerName').value='';$('playerPhoto').value='';save();toast('Player added')};
- $('startMatch').onclick=startMatch;
+ $('startMatch').onclick=savePlayingXI;
+ $('createMatchAfterToss').onclick=startMatch;
+ $('editPlayingXI').onclick=()=>{$('matchTossStage').classList.add('hidden');$('matchDetailsStage').classList.remove('hidden')};
+ $('tossWinner').onchange=saveTossDraft;$('tossDecision').onchange=saveTossDraft;
+ $('addMatchPlayer').onclick=()=>openAddMatchPlayerDialog(false);
+ $('addMatchPlayerFromStart').onclick=()=>openAddMatchPlayerDialog(true);
+ $('cancelAddMatchPlayer').onclick=()=>$('addMatchPlayerDialog').close();
+ $('saveMatchPlayer').onclick=saveMatchPlayer;
  ['teamA','teamB'].forEach(id=>$(id).onchange=renderSquadPickers);
  ['teamACount','teamBCount'].forEach(id=>$(id).onchange=()=>{$(id).dataset.touched='1';renderSquadPickers();});
  document.querySelectorAll('[data-run]').forEach(b=>b.onclick=()=>deliver(+b.dataset.run,'run'));
@@ -197,9 +211,10 @@ function setup(){
  document.querySelectorAll('[data-extra-runs]').forEach(b=>b.onclick=()=>recordExtraRuns(Number(b.dataset.extraRuns)));
  $('cancelExtra').onclick=()=>{pendingExtra=null;$('extraDialog').close()};
  $('wicketBtn').onclick=openWicketDialog;
- $('dismissal').onchange=()=> $('runOutBatterField').classList.toggle('hidden',$('dismissal').value!=='Run Out');
+ $('dismissal').onchange=updateWicketFields;
  $('cancelWicket').onclick=()=>$('wicketDialog').close();
  $('confirmWicket').onclick=confirmWicket;
+ $('startSecondInnings').onclick=startSecondInnings;
  $('playerOfMatchBtn').onclick=openPlayerOfMatchDialog;
  $('savePlayerOfMatch').onclick=savePlayerOfMatch;
  $('autoPlayerOfMatch').onclick=autoSelectPlayerOfMatch;
@@ -263,7 +278,7 @@ function setup(){
  };
  $('offlineAccess').onclick=async()=>{
   localStorage.removeItem(OFFLINE_BACKUP_SESSION_KEY);offlineBackupSession=false;cloudUser=null;cloudScope='local';cloudReady=false;cloudDirty=false;
-  state=normalizeState(await Store.load('local'));renderAll();updateAccountUI();$('login').classList.add('hidden');toast('Using this device as a guest');
+  state=normalizeState(await Store.load('local'));renderAll();restoreMatchSetupDraft();updateAccountUI();$('login').classList.add('hidden');resumeCurrentMatch();toast('Using this device as a guest');
  };
  $('restoreOfflineBackup').onclick=restoreOfflineBackup;
  $('createOfflineBackup').onclick=createOfflineBackup;
@@ -296,18 +311,48 @@ function profileMarkup(){
  if($('profileNameInput'))$('profileNameInput').value=name;
 }
 function fillTeamSelects(){const prevA=$('teamA').value,prevB=$('teamB').value;const opts=state.teams.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('');['teamA','teamB','tossWinner','playerTeam'].forEach(id=>$(id).innerHTML=opts);if(state.teams.some(t=>t.id===prevA))$('teamA').value=prevA;if(state.teams.some(t=>t.id===prevB))$('teamB').value=prevB;$('tossWinner').innerHTML='<option value="">Select toss winner</option>'+opts;renderSquadPickers()}
-function renderSquadPickers(){if(!state)return;[['A','teamA','teamAPlayers','teamACount'],['B','teamB','teamBPlayers','teamBCount']].forEach(([side,teamId,boxId,countId])=>{const tid=$(teamId).value,ps=playersFor(tid);const countEl=$(countId);if(!countEl.dataset.touched){countEl.value=Math.min(11,ps.length||11)}countEl.max=Math.max(1,Math.min(15,ps.length));const count=Math.max(1,Math.min(15,Number(countEl.value)||1));const box=$(boxId);if(!ps.length){box.innerHTML='<p class="hint">No players in this team yet. Add players under Teams & Players.</p>';return}box.innerHTML=ps.map((p,i)=>`<label class="squad-player"><input type="checkbox" class="squad-check-${side}" value="${p.id}" ${i<count?'checked':''}><span>${esc(p.name)}</span><small>${esc(p.role||'Player')}</small></label>`).join('');});}
+function renderSquadPickers(){if(!state)return;[['A','teamA','teamAPlayers','teamACount'],['B','teamB','teamBPlayers','teamBCount']].forEach(([side,teamId,boxId,countId])=>{const tid=$(teamId).value,ps=playersFor(tid),countEl=$(countId),box=$(boxId),preserveCurrent=box.dataset.teamId===tid,previous=new Set([...box.querySelectorAll(`.squad-check-${side}:checked`)].map(input=>input.value)),draftIds=state.settings.matchDraft?.squads?.[tid]||[],draftSelected=new Set(draftIds);if(!countEl.dataset.touched)countEl.value=Math.min(11,ps.length||11);countEl.max=Math.max(1,Math.min(15,ps.length));const count=Math.max(1,Math.min(15,Number(countEl.value)||1));if(!ps.length){box.dataset.teamId=tid;box.innerHTML='<p class="hint">No players in this team yet. Add players under Teams & Players.</p>';return}box.innerHTML=ps.map((p,i)=>{const checked=preserveCurrent?previous.has(p.id):draftIds.length?draftSelected.has(p.id):i<count;return `<label class="squad-player"><input type="checkbox" class="squad-check-${side}" value="${p.id}" ${checked?'checked':''}><span>${esc(p.name)}</span><small>${esc(p.role||'Player')}</small></label>`}).join('');box.dataset.teamId=tid;});}
 
-function startMatch(){
+function savePlayingXI(){
  const a=$('teamA').value,b=$('teamB').value;if(!a||!b||a===b)return toast('Create/select two different teams');
  const squadA=[...document.querySelectorAll('.squad-check-A:checked')].map(x=>x.value),squadB=[...document.querySelectorAll('.squad-check-B:checked')].map(x=>x.value);
  const needA=Math.max(1,Number($('teamACount').value)||1),needB=Math.max(1,Number($('teamBCount').value)||1);
  if(needA>15||needB>15)return toast('A team can have a maximum of 15 selected players');if(needA>playersFor(a).length||needB>playersFor(b).length)return toast('Selected player count is greater than the team squad');if(squadA.length!==needA)return toast(`Select exactly ${needA} players for Team A`);if(squadB.length!==needB)return toast(`Select exactly ${needB} players for Team B`);
  if(!squadA.length||!squadB.length)return toast('Select players for both teams');
  const overs=$('matchFormat').value==='Test Match'?null:Math.max(1,Number($('matchOvers').value)||20);
- const winner=$('tossWinner').value||a, batFirst=$('tossDecision').value==='bat'?winner:(winner===a?b:a);
  const title=$('matchTitle').value.trim()||`${team(a).name} vs ${team(b).name}`,venue=$('matchVenue').value.trim();
- const m={id:uid(),title,format:$('matchFormat').value,overs,venue,date:$('matchDate').value,teams:[a,b],squads:{[a]:squadA,[b]:squadB},toss:{winner,decision:$('tossDecision').value},innings:[newInnings(batFirst,batFirst===a?b:a)],current:0,status:'live',created:Date.now(),superOver:false};
+ state.settings.matchDraft={title,format:$('matchFormat').value,overs,venue,date:$('matchDate').value,teams:[a,b],squads:{[a]:squadA,[b]:squadB},stage:'toss'};
+ save();showTossStage();toast('Playing XI saved. Record the toss to continue.');
+}
+function showTossStage(){
+ const draft=state.settings.matchDraft;if(!draft)return;
+ $('matchDetailsStage').classList.add('hidden');$('matchTossStage').classList.remove('hidden');
+ $('tossWinner').innerHTML='<option value="">Select toss winner</option>'+draft.teams.map(id=>`<option value="${esc(id)}">${esc(team(id)?.name||'Team')}</option>`).join('');
+ $('tossWinner').value=draft.teams.includes(draft.tossWinner)?draft.tossWinner:'';
+ $('tossDecision').value=draft.tossDecision||'bat';
+ $('savedXiSummary').textContent=draft.teams.map((id,index)=>`${team(id)?.name||'Team'}: ${draft.squads[id]?.length||0} selected`).join(' • ');
+}
+function saveTossDraft(){
+ const draft=state.settings.matchDraft;if(!draft)return;
+ draft.tossWinner=$('tossWinner').value;draft.tossDecision=$('tossDecision').value;
+ save();showTossStage();
+}
+function restoreMatchSetupDraft(){
+ const draft=state.settings.matchDraft;if(!draft||!draft.teams?.every(id=>state.teams.some(item=>item.id===id)))return;
+ $('matchTitle').value=draft.title||'';$('matchFormat').value=draft.format||'T20';$('matchOvers').value=draft.overs||20;$('matchVenue').value=draft.venue||'';$('matchDate').value=draft.date||$('matchDate').value;
+ $('teamA').value=draft.teams[0];$('teamB').value=draft.teams[1];
+ $('teamACount').value=draft.squads[draft.teams[0]]?.length||1;$('teamBCount').value=draft.squads[draft.teams[1]]?.length||1;
+ $('teamACount').dataset.touched='1';$('teamBCount').dataset.touched='1';renderSquadPickers();
+ [['A',draft.teams[0]],['B',draft.teams[1]]].forEach(([side,teamId])=>{const selected=new Set(draft.squads[teamId]||[]);document.querySelectorAll(`.squad-check-${side}`).forEach(input=>input.checked=selected.has(input.value))});
+ if(draft.stage==='toss')showTossStage();
+}
+function startMatch(){
+ const draft=state.settings.matchDraft,winner=$('tossWinner').value;
+ if(!draft)return toast('Save both playing XIs before recording the toss');
+ if(!draft.teams.includes(winner))return toast('Select which team won the toss');
+ const decision=$('tossDecision').value,batFirst=decision==='bat'?winner:draft.teams.find(id=>id!==winner);
+ const m={...draft,id:uid(),toss:{winner,decision},innings:[newInnings(batFirst,batFirst===draft.teams[0]?draft.teams[1]:draft.teams[0])],current:0,status:'live',created:Date.now(),superOver:false};
+ delete m.stage;delete m.tossWinner;delete m.tossDecision;delete state.settings.matchDraft;
  state.matches.unshift(m);currentId=m.id;undoStack=[];save();page('scorer');openStartingPlayersDialog();
 }
 function openStartingPlayersDialog(){
@@ -338,6 +383,29 @@ function openPlayerChangeDialog(slot){
  $('playerChangeDialog').dataset.slot=slot;fillPlayerPick('playerChangeSelect',candidates,m[slot]||'');
  $('playerChangeDialog').showModal();
 }
+function openAddMatchPlayerDialog(fromStartingPlayers=false){
+ const m=activeMatch();if(!m||m.status!=='live')return toast('Add players from a live match');
+ $('matchPlayerTeam').innerHTML=m.teams.map(id=>`<option value="${esc(id)}">${esc(team(id)?.name||'Team')}</option>`).join('');
+ const inn=getInnings(m);$('matchPlayerTeam').value=inn.batting;
+ $('matchPlayerName').value='';$('matchPlayerRole').value='Batter';
+ $('addMatchPlayerDialog').dataset.returnToStartingPlayers=fromStartingPlayers?'true':'false';
+ if(fromStartingPlayers)$('startingPlayersDialog').close();
+ $('addMatchPlayerDialog').showModal();
+}
+function saveMatchPlayer(){
+ const m=activeMatch(),name=$('matchPlayerName').value.trim(),teamId=$('matchPlayerTeam').value;
+ if(!m||m.status!=='live')return toast('Add players from a live match');
+ if(!name||!m.teams.includes(teamId))return toast('Enter a player name and select a match team');
+ m.squads=m.squads||{};
+ const squad=m.squads[teamId]||matchPlayers(m,teamId).map(p=>p.id);
+ if(squad.length>=15)return toast('A match squad can have at most 15 players');
+ if(playersFor(teamId).some(p=>p.name.toLowerCase()===name.toLowerCase()))return toast('This player is already in the team roster');
+ const player={id:uid(),name,teamId,role:$('matchPlayerRole').value,photo:'',stats:{runs:0,balls:0,wickets:0,matches:0}};
+ state.players.push(player);squad.push(player.id);m.squads[teamId]=squad;
+ const returnToStartingPlayers=$('addMatchPlayerDialog').dataset.returnToStartingPlayers==='true';
+ save();renderScorer();$('addMatchPlayerDialog').close();toast(`${name} added to ${team(teamId)?.name||'the team'} and this match`);
+ if(returnToStartingPlayers)openStartingPlayersDialog();
+}
 function confirmPlayerChange(){
  const m=activeMatch();if(!m||m.status!=='live')return;
  const slot=$('playerChangeDialog').dataset.slot,id=$('playerChangeSelect').value,inn=getInnings(m);
@@ -351,13 +419,13 @@ function confirmPlayerChange(){
  if(!matchPlayers(m,slot==='bowler'?inn.bowling:inn.batting).some(p=>p.id===id))return toast('Select a player from this match');
  m[slot]=id;save();renderScorer();$('playerChangeDialog').close();toast(`${slot==='bowler'?'Bowler':slot==='striker'?'Striker':'Non-striker'} changed`);
 }
-function newInnings(bat,bowl){return {batting:bat,bowling:bowl,runs:0,wickets:0,legal:0,balls:[],batters:{},bowlers:{},extras:{wide:0,noball:0,bye:0,legbye:0,overthrow:0,penalty:0},fow:[],partnership:0}}
+function newInnings(bat,bowl){return {batting:bat,bowling:bowl,runs:0,wickets:0,legal:0,balls:[],batters:{},bowlers:{},extras:{wide:0,noball:0,bye:0,legbye:0,overthrow:0,penalty:0},partnership:0}}
 function getInnings(m){const inn=m.innings[m.current];if(!inn.extras)inn.extras={};if(!Object.prototype.hasOwnProperty.call(inn.extras,'overthrow'))inn.extras.overthrow=0;return inn}
 function batter(inn,id){if(!inn.batters[id])inn.batters[id]={runs:0,balls:0,fours:0,sixes:0,out:false,dismissal:''};return inn.batters[id]}
 function bowler(inn,id){if(!inn.bowlers[id])inn.bowlers[id]={legal:0,runs:0,wickets:0,maidens:0,wides:0,noballs:0};return inn.bowlers[id]}
 function snapshot(m){undoStack.push(JSON.stringify(m));if(undoStack.length>40)undoStack.shift()}
 function addBall(runs,type='run',extraRuns=0,legal=true,offBat=false,noBallExtraType='bat'){
- const m=activeMatch();if(!m||m.status!=='live')return;const inn=getInnings(m);
+ const m=activeMatch();if(!m||m.status!=='live'||m.inningsBreak)return;const inn=getInnings(m);
  if(!m.striker||!m.non||!m.bowler)return toast('Select striker, non-striker and bowler first');
  if(!['run','wide','noball','bye','legbye','overthrow','penalty'].includes(type))return toast('Unsupported scoring type');
  snapshot(m);
@@ -417,28 +485,35 @@ function openWicketDialog(){
  if(needsIncoming&&!candidates.length)return toast('No eligible next batter is available');
  fillPlayerPick('outBatter',matchPlayers(m,inn.batting).filter(p=>p.id===m.striker||p.id===m.non),m.striker);
  fillPlayerPick('nextBatter',candidates,'');
- $('dismissal').value='Bowled';$('runOutBatterField').classList.add('hidden');
+ fillPlayerPick('dismissalFielder',matchPlayers(m,inn.bowling),'');
+ $('dismissal').value='Bowled';updateWicketFields();
  $('incomingBatterField').classList.toggle('hidden',!needsIncoming);
  $('wicketDialog').showModal();
+}
+function updateWicketFields(){
+ const kind=$('dismissal').value;
+ $('runOutBatterField').classList.toggle('hidden',kind!=='Run Out');
+ $('dismissalFielderField').classList.toggle('hidden',!['Caught','Run Out','Stumped'].includes(kind));
 }
 function confirmWicket(){
  const m=activeMatch();if(!m)return;
  const kind=$('dismissal').value,inn=getInnings(m),outId=kind==='Run Out'?$('outBatter').value:m.striker;
- const incoming=inn.wickets<9?$('nextBatter').value:null;
+ const incoming=inn.wickets<9?$('nextBatter').value:null,fielderId=$('dismissalFielder').value||null;
  if(!outId)return toast('Select the batter who was dismissed');
  if(inn.wickets<9&&!incoming)return toast('Select the next batter');
- $('wicketDialog').close();wicket(kind,outId,incoming);
+ if(fielderId&&!matchPlayers(m,inn.bowling).some(p=>p.id===fielderId))return toast('Select a fielder from the opposition');
+ $('wicketDialog').close();wicket(kind,outId,incoming,fielderId);
 }
-function wicket(kind,outId,nextBatter){
- const m=activeMatch();if(!m)return;const inn=getInnings(m);
+function wicket(kind,outId,nextBatter,fielderId=null){
+ const m=activeMatch();if(!m||m.inningsBreak)return;const inn=getInnings(m);
  if(!m.striker||!m.non||!m.bowler)return toast('Select both batters and a bowler first');
  if(outId!==m.striker&&outId!==m.non)return toast('Select a batter currently at the crease');
  const needsIncoming=inn.wickets<9;
  const eligible=matchPlayers(m,inn.batting).some(p=>p.id===nextBatter&&p.id!==m.striker&&p.id!==m.non&&!inn.batters[p.id]);
  if(needsIncoming&&!eligible)return toast('Select an eligible next batter');
  snapshot(m);
- const b=batter(inn,outId),bw=bowler(inn,m.bowler);b.out=true;b.dismissal=kind;b.balls++;
- inn.wickets++;inn.fow.push({w:inn.wickets,r:inn.runs,overs:`${Math.floor(inn.legal/6)}.${inn.legal%6}`,player:outId});inn.partnership=0;
+ const b=batter(inn,outId),bw=bowler(inn,m.bowler);b.out=true;b.dismissal=kind;b.dismissalFielder=fielderId||'';b.dismissalBowler=['Run Out','Retired Out','Obstructing the Field'].includes(kind)?'':m.bowler;b.balls++;
+ inn.wickets++;inn.partnership=0;
  if(!['Run Out','Retired Out','Obstructing the Field'].includes(kind))bw.wickets++;
  inn.balls.push({runs:0,total:0,type:'wicket',legal:true,text:'W'});inn.legal++;bw.legal++;
  if(outId===m.striker)m.striker=needsIncoming?nextBatter:null;else m.non=needsIncoming?nextBatter:null;
@@ -447,14 +522,18 @@ function wicket(kind,outId,nextBatter){
 }
 function undo(){const m=activeMatch();if(!m||!undoStack.length)return toast('Nothing to undo');const prev=JSON.parse(undoStack.pop());Object.assign(m,prev);save();renderScorer();toast('Last action undone')}
 function endInnings(ask=true){
- const m=activeMatch();if(!m||m.status!=='live')return;const inn=getInnings(m);
+ const m=activeMatch();if(!m||m.status!=='live'||m.inningsBreak)return;const inn=getInnings(m);
  if(ask&&!confirm('End this innings?'))return;
  let completed=false;
- if(m.current===0){const next=newInnings(inn.bowling,inn.batting);m.innings.push(next);m.current=1;m.striker=null;m.non=null;m.bowler=null;toast('Second innings started. Select players.')}
+ if(m.current===0){m.inningsBreak=true;toast('First innings saved. Start the second innings when ready.')}
  else{m.status='completed';m.result=matchResult(m);completed=true;toast('Match completed')}
  save();renderScorer();
  if(completed)openPlayerOfMatchDialog();
- else if(m.current===1&&!m.striker&&!m.non&&!m.bowler)openStartingPlayersDialog();
+}
+function startSecondInnings(){
+ const m=activeMatch();if(!m||m.status!=='live'||!m.inningsBreak||m.current!==0)return toast('The first innings is not ready to close');
+ const first=getInnings(m);m.innings.push(newInnings(first.bowling,first.batting));m.current=1;m.inningsBreak=false;m.striker=null;m.non=null;m.bowler=null;
+ save();renderScorer();openStartingPlayersDialog();
 }
 function matchResult(m){const a=m.innings[0]?.runs||0,b=m.innings[1]?.runs||0;if(a===b)return 'Match tied';return b>a?`${team(m.innings[1].batting)?.name||'Team'} won`:`${team(m.innings[0].batting)?.name||'Team'} won`}
 function finishMatch(){const m=activeMatch();if(!m||m.status!=='live')return;if(!confirm('Finish this match now?'))return;m.status='completed';m.result=matchResult(m);save();page('scorer');openPlayerOfMatchDialog()}
@@ -491,7 +570,7 @@ function autoSelectPlayerOfMatch(){
  const id=candidates[0].id;
  m.playerOfMatch=id;save();renderScorer();$('playerOfMatchDialog').close();toast(`${playerName(id)} auto-selected as Player of the Match`);
 }
-function renderScorer(){const m=activeMatch();if(!m)return;const inn=getInnings(m),a=team(inn.batting),b=team(inn.bowling);$('scorerTitle').textContent=m.title;$('matchMeta').textContent=[m.format,m.venue,m.date].filter(Boolean).join(' • ');$('inningsLabel').textContent=`${m.current+1}${m.current===0?'st':'nd'} Innings • ${a?.name||''} batting`;$('scoreRuns').textContent=inn.runs;$('scoreWkts').textContent=inn.wickets;$('oversText').textContent=`${Math.floor(inn.legal/6)}.${inn.legal%6} overs`;$('runRate').textContent=inn.legal?(inn.runs/(inn.legal/6)).toFixed(2):'0.00';
+function renderScorer(){const m=activeMatch();if(!m)return;const inn=getInnings(m),a=team(inn.batting),b=team(inn.bowling),inningsBreak=m.status==='live'&&m.current===0&&m.inningsBreak===true;$('scorerTitle').textContent=m.title;$('matchMeta').textContent=[m.format,m.venue,m.date].filter(Boolean).join(' • ');$('addMatchPlayer').classList.toggle('hidden',m.status!=='live'||inningsBreak);$('scorer').classList.toggle('innings-break',inningsBreak);$('inningsBreakNotice').classList.toggle('hidden',!inningsBreak);$('inningsBreakSummary').textContent=inningsBreak?`${a?.name||'Batting team'} finished on ${inn.runs}/${inn.wickets} (${Math.floor(inn.legal/6)}.${inn.legal%6} overs). This innings is saved. Start the second innings when ready.`:'';$('inningsLabel').textContent=`${m.current+1}${m.current===0?'st':'nd'} Innings • ${a?.name||''} batting`;$('scoreRuns').textContent=inn.runs;$('scoreWkts').textContent=inn.wickets;$('oversText').textContent=`${Math.floor(inn.legal/6)}.${inn.legal%6} overs`;$('runRate').textContent=inn.legal?(inn.runs/(inn.legal/6)).toFixed(2):'0.00';
  const target=m.current>0?(m.innings[0].runs+1):null;$('targetText').textContent=target?`Target ${target} • Need ${Math.max(0,target-inn.runs)} from ${m.overs?Math.max(0,m.overs*6-inn.legal):'—'} balls`:'';
  const bs=inn.batters[m.striker]||{runs:0,balls:0,fours:0,sixes:0},ns=inn.batters[m.non]||{runs:0,balls:0,fours:0,sixes:0},bo=inn.bowlers[m.bowler]||{runs:0,wickets:0,legal:0,maidens:0};
  const batterCard=(id,stats,isStrike)=>{
@@ -504,13 +583,14 @@ function renderScorer(){const m=activeMatch();if(!m)return;const inn=getInnings(
   card.onclick=()=>openPlayerChangeDialog(card.dataset.playerSlot);
   card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openPlayerChangeDialog(card.dataset.playerSlot)}};
  });
- const rrr=target&&m.overs&&inn.legal<m.overs*6?((Math.max(0,target-inn.runs))/((m.overs*6-inn.legal)/6)).toFixed(2):'—';const fow=inn.fow.length?inn.fow.map(x=>`${x.w}-${x.r}`).join(' · '):'—';
- $('liveInsights').innerHTML=`<div><small>REQUIRED RR</small><b>${rrr}</b></div><div><small>PARTNERSHIP</small><b>${inn.partnership||0}</b></div><div><small>FALL OF WICKETS</small><b>${esc(fow)}</b></div>`;
+ const rrr=target&&m.overs&&inn.legal<m.overs*6?((Math.max(0,target-inn.runs))/((m.overs*6-inn.legal)/6)).toFixed(2):'—';
+ $('liveInsights').innerHTML=`<div><small>REQUIRED RR</small><b>${rrr}</b></div><div><small>PARTNERSHIP</small><b>${inn.partnership||0}</b></div>`;
  document.querySelector('.scoring-layout')?.classList.toggle('compact-scoring',state.settings.scoringLayout==='compact');$('normalLayoutBtn')?.classList.toggle('active',state.settings.scoringLayout!=='compact');$('compactLayoutBtn')?.classList.toggle('active',state.settings.scoringLayout==='compact');
  let legalBefore=0;const ballsWithOver=inn.balls.map(ball=>{const over=Number.isInteger(ball.over)&&ball.over>=0?ball.over:Math.floor(legalBefore/6);if(ball.legal)legalBefore++;return {...ball,over}});const nextOver=Math.floor(inn.legal/6);const currentOver=inn.legal>0&&inn.legal%6===0?nextOver:ballsWithOver.length?ballsWithOver[ballsWithOver.length-1].over:nextOver;const currentOverBalls=ballsWithOver.filter(ball=>ball.over===currentOver);
  $('currentOverTitle').textContent=`Current over · ${currentOver+1}`;$('overLog').innerHTML=currentOverBalls.length?currentOverBalls.map(ball=>`<span class="over-pill">${esc(ball.text)}</span>`).join(''):'Waiting for the first ball.';
  $('playerOfMatchBtn').classList.toggle('hidden',m.status!=='completed');
  $('playerOfMatchBtn').textContent=m.playerOfMatch?'Change Player of the Match':'Select Player of the Match';
+ $('scoringLayout').classList.toggle('hidden',inningsBreak||m.status!=='live');
  renderScorecard(inn);
 }
 function manualChangeStrike(){const m=activeMatch();if(!m||!m.striker||!m.non)return toast('Select both batsmen first');snapshot(m);[m.striker,m.non]=[m.non,m.striker];save();renderScorer();toast('Strike changed — player cards swapped')}
@@ -518,7 +598,18 @@ function setScoringLayout(mode){state.settings.scoringLayout=mode;save();renderS
 function matchPlayers(m,teamId){const ids=m.squads?.[teamId];return ids?ids.map(id=>state.players.find(p=>p.id===id)).filter(Boolean):playersFor(teamId)}
 function fillPlayerPick(id,arr,selected){$(id).innerHTML='<option value="">Select player</option>'+arr.map(p=>`<option value="${p.id}" ${p.id===selected?'selected':''}>${esc(p.name)}</option>`).join('')}
 function playerName(id){return state.players.find(p=>p.id===id)?.name||'Not selected'}
-function renderScorecard(inn){const rows=Object.entries(inn.batters).map(([id,s])=>`<tr><td>${esc(playerName(id))}</td><td>${s.runs}</td><td>${s.balls}</td><td>${s.fours}</td><td>${s.sixes}</td><td>${s.balls?(s.runs/s.balls*100).toFixed(1):'0.0'}</td><td>${esc(s.dismissal||'not out')}</td></tr>`).join('');const br=Object.entries(inn.bowlers).map(([id,s])=>`<tr><td>${esc(playerName(id))}</td><td>${Math.floor(s.legal/6)}.${s.legal%6}</td><td>${s.maidens}</td><td>${s.runs}</td><td>${s.wickets}</td><td>${s.legal?(s.runs/(s.legal/6)).toFixed(2):'0.00'}</td></tr>`).join('');const m=activeMatch(),award=m?.playerOfMatch?`<p class="player-of-match-award"><b>Player of the Match:</b> ${esc(playerName(m.playerOfMatch))}</p>`:'';$('scorecard').innerHTML=`<h3>${esc(team(inn.batting)?.name||'Batting')} — ${inn.runs}/${inn.wickets}</h3><div class="table-wrap"><table><thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th><th>Dismissal</th></tr></thead><tbody>${rows||'<tr><td colspan="7">No batting data yet</td></tr>'}</tbody></table></div><h3>Bowling</h3><div class="table-wrap"><table><thead><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr></thead><tbody>${br||'<tr><td colspan="6">No bowling data yet</td></tr>'}</tbody></table></div><p class="hint">Extras: ${Object.entries(inn.extras).map(([k,v])=>`${k} ${v}`).join(' • ')} • Fall of wickets: ${inn.fow.map(x=>`${x.w}-${x.r} (${x.overs})`).join(', ')||'—'}</p>${award}`}
+function dismissalText(stats){
+ if(!stats.out)return 'not out';
+ const kind=stats.dismissal||'out',bowler=stats.dismissalBowler?playerName(stats.dismissalBowler):'',fielder=stats.dismissalFielder?playerName(stats.dismissalFielder):'';
+ if(kind==='Run Out')return fielder?`run out (${fielder})`:'run out';
+ if(kind==='Caught')return fielder&&bowler?`c ${fielder} b ${bowler}`:fielder?`c ${fielder}`:bowler?`Caught b ${bowler}`:'Caught';
+ if(kind==='Stumped')return fielder&&bowler?`st ${fielder} b ${bowler}`:fielder?`st ${fielder}`:bowler?`Stumped b ${bowler}`:'Stumped';
+ if(kind==='Bowled')return bowler?`b ${bowler}`:'Bowled';
+ if(kind==='LBW')return bowler?`lbw b ${bowler}`:'LBW';
+ if(kind==='Hit Wicket')return bowler?`hit wicket b ${bowler}`:'Hit Wicket';
+ return kind;
+}
+function renderScorecard(inn){const rows=Object.entries(inn.batters).map(([id,s])=>`<tr><td>${esc(playerName(id))}</td><td>${s.runs}</td><td>${s.balls}</td><td>${s.fours}</td><td>${s.sixes}</td><td>${s.balls?(s.runs/s.balls*100).toFixed(1):'0.0'}</td><td>${esc(dismissalText(s))}</td></tr>`).join('');const br=Object.entries(inn.bowlers).map(([id,s])=>`<tr><td>${esc(playerName(id))}</td><td>${Math.floor(s.legal/6)}.${s.legal%6}</td><td>${s.maidens}</td><td>${s.runs}</td><td>${s.wickets}</td><td>${s.legal?(s.runs/(s.legal/6)).toFixed(2):'0.00'}</td></tr>`).join('');const m=activeMatch(),award=m?.playerOfMatch?`<p class="player-of-match-award"><b>Player of the Match:</b> ${esc(playerName(m.playerOfMatch))}</p>`:'';$('scorecard').innerHTML=`<h3>${esc(team(inn.batting)?.name||'Batting')} — ${inn.runs}/${inn.wickets}</h3><div class="table-wrap"><table><thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th><th>Dismissal</th></tr></thead><tbody>${rows||'<tr><td colspan="7">No batting data yet</td></tr>'}</tbody></table></div><h3>Bowling</h3><div class="table-wrap"><table><thead><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr></thead><tbody>${br||'<tr><td colspan="6">No bowling data yet</td></tr>'}</tbody></table></div><p class="hint">Extras: ${Object.entries(inn.extras).map(([k,v])=>`${k} ${v}`).join(' • ')}</p>${award}`}
 function scorecardSvg(m,inn){
  const width=1000,rowsBatter=Object.entries(inn.batters||{}),rowsBowler=Object.entries(inn.bowlers||{}),elements=[];
  const text=(x,y,value,size=14,color='#eff8f1',weight=400)=>`<text x="${x}" y="${y}" fill="${color}" font-family="Arial,sans-serif" font-size="${size}" font-weight="${weight}">${esc(value)}</text>`;
@@ -538,7 +629,7 @@ function scorecardSvg(m,inn){
  y+=14;elements.push(line(y));y+=25;
  if(!rowsBatter.length){elements.push(text(45,y,'No batting data yet',13,'#668399'));y+=25;elements.push(line(y));y+=9}
  rowsBatter.forEach(([id,s])=>{
-  elements.push(text(45,y,playerName(id),13),text(570,y,s.runs||0,13),text(635,y,s.balls||0,13),text(700,y,s.fours||0,13),text(765,y,s.sixes||0,13),text(830,y,s.dismissal||'not out',12,'#9bb8cc'));
+  elements.push(text(45,y,playerName(id),13),text(570,y,s.runs||0,13),text(635,y,s.balls||0,13),text(700,y,s.fours||0,13),text(765,y,s.sixes||0,13),text(830,y,dismissalText(s),12,'#9bb8cc'));
   y+=25;elements.push(line(y));y+=9;
  });
  y+=17;y=heading('Bowling',y);
@@ -551,7 +642,6 @@ function scorecardSvg(m,inn){
   y+=25;elements.push(line(y));y+=9;
  });
  y+=18;elements.push(text(45,y,`Extras: ${Object.entries(inn.extras||{}).map(([k,v])=>`${k} ${v}`).join(' · ')||'0'}`,13,'#9bb8cc'));y+=27;
- elements.push(text(45,y,`Fall of wickets: ${inn.fow?.map(x=>`${x.w}-${x.r} (${x.overs})`).join(', ')||'—'}`,13,'#9bb8cc'));
  if(m.playerOfMatch){y+=30;elements.push(text(45,y,`Player of the Match: ${playerName(m.playerOfMatch)}`,15,'#20d66b',700))}
  y+=55;elements.push(text(40,y,'CRICDAIRY · Match scorecard',11,'#668399',400));
  const height=y+28;

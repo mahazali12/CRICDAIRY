@@ -1,4 +1,4 @@
-const CACHE='cricdairy-v53';
+const CACHE='cricdairy-v57';
 const ASSETS=['./','./index.html','./style.css','./config.js','./cloud.js','./db.js','./app.js','./manifest.json','./assets/admin-profile.jpg','./assets/app-display.jpg','./assets/app-icon-192.png','./assets/app-icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('cricdairy-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));

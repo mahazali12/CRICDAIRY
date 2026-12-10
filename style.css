@@ -382,4 +382,30 @@ input,select{background:#041323;border-color:#17445f}
  #scorer .run-entry-panel{padding:9px 10px calc(9px + env(safe-area-inset-bottom))}
  #scorer .scoring-toolbar{margin:0 0 4px}
 }
+
+.match-setup-stage{align-items:start}
+#matchTossStage{border-color:#128d8b;background:linear-gradient(145deg,#08263a,#07172a);box-shadow:0 12px 30px #0004}
+#matchTossStage h2{margin:0 0 8px;color:#eafaff}
+#matchTossStage .eyebrow{margin:0 0 5px}
+#matchTossStage .actions{flex-wrap:wrap;justify-content:space-between}
+#savedXiSummary{padding:10px 12px;border:1px solid #174b66;border-radius:10px;background:#06182a}
+#scorer>.section-head>.actions{align-items:center;justify-content:flex-end;flex-wrap:wrap}
+#scorer #addMatchPlayer{border-color:#147d84;color:#8ef6e8}
+#addMatchPlayerDialog .actions{justify-content:flex-end;flex-wrap:wrap}
+.innings-break-notice{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:14px 0;border-color:#168e86;background:linear-gradient(145deg,#08263a,#07172a);box-shadow:0 12px 30px #0004}
+.innings-break-notice h2{margin:0 0 7px;color:#eafaff}
+.innings-break-notice p{margin:0}
+.innings-break-notice .eyebrow{margin-bottom:6px;color:#70f0c1}
+.innings-break-notice button{flex:0 0 auto}
+#scorecard td:last-child{min-width:150px;color:#b9d1e1}
+@media(max-width:650px){
+ .innings-break-notice{align-items:stretch;flex-direction:column;padding:14px}
+ .innings-break-notice button{width:100%}
+ #matchTossStage{gap:12px;padding:14px}
+ #matchTossStage>.wide{grid-column:1/-1}
+ #matchTossStage .actions{gap:7px}
+ #matchTossStage .actions button{flex:1;padding:9px 8px;font-size:11px}
+ #scorer>.section-head>.actions{gap:5px}
+ #scorer #addMatchPlayer,#scorer #backLive{padding:8px 7px;font-size:10px}
+}
 .player-of-match-award{margin-top:14px;padding:11px 13px;border:1px solid #28633b;border-radius:10px;background:#10251a;color:var(--green)}
