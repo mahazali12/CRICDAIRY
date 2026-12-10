@@ -716,47 +716,72 @@ function renderOverByOver(m){
   return `<section class="innings-over-summary"><h4>${index+1}${index===0?'st':'nd'} Innings · ${esc(team(inn.batting)?.name||'Batting')} ${inn.runs}/${inn.wickets}</h4>${rows||'<p class="hint">No deliveries recorded.</p>'}</section>`;
  }).join('');
 }
-function scorecardSvg(m,inn){
- const width=1000,rowsBatter=Object.entries(inn.batters||{}),rowsBowler=Object.entries(inn.bowlers||{}),elements=[];
- const text=(x,y,value,size=14,color='#eff8f1',weight=400)=>`<text x="${x}" y="${y}" fill="${color}" font-family="Arial,sans-serif" font-size="${size}" font-weight="${weight}">${esc(value)}</text>`;
- const line=y=>`<path d="M40 ${y}H960" stroke="#1b3d59" stroke-width="1"/>`;
- const heading=(label,y)=>{elements.push(text(40,y,label,18,'#28e7ff',700));return y+25};
- const title=m.title||'Cricket match',battingName=team(inn.batting)?.name||'Batting';
+function scorecardSvg(m,innings=m.innings||[]){
+ const width=1200,elements=[],allInnings=m.innings||[];
+ const text=(x,y,value,size=15,color='#eff8f1',weight=400)=>`<text x="${x}" y="${y}" fill="${color}" font-family="Arial,sans-serif" font-size="${size}" font-weight="${weight}">${esc(value)}</text>`;
+ const line=y=>`<path d="M40 ${y}H1160" stroke="#1b3d59" stroke-width="1"/>`;
+ const heading=(label,y)=>{elements.push(text(45,y,label,21,'#28e7ff',700));return y+31};
+ const ordinal=index=>{const number=index+1,suffix=number%100>=11&&number%100<=13?'th':number%10===1?'st':number%10===2?'nd':number%10===3?'rd':'th';return `${number}${suffix}`};
+ const totalOvers=inn=>`${Math.floor((Number(inn.legal)||0)/6)}.${(Number(inn.legal)||0)%6}`;
+ const result=m.result||(m.current>0?`Target ${Number(allInnings[0]?.runs||0)+1}`:'In progress');
+ const summaryItems=allInnings.map((inn,index)=>({inn,label:`${ordinal(index)} innings`,name:team(inn.batting)?.name||'Batting'}));
+ const represented=new Set(allInnings.map(inn=>inn.batting));
+ (m.teams||[]).filter(id=>!represented.has(id)).forEach(id=>summaryItems.push({label:'Yet to bat',name:team(id)?.name||'Team'}));
  elements.push(`<rect width="${width}" height="100%" fill="#061226"/>`);
- elements.push(text(40,52,title,30,'#eff8f1',700),text(40,78,[m.format||'Match',m.venue,m.date].filter(Boolean).join(' · '),14,'#9bb8cc',400));
- elements.push('<rect x="30" y="98" width="940" height="112" rx="16" fill="#0b2943" stroke="#1d5a77"/>');
- elements.push(text(55,133,battingName.toUpperCase(),13,'#28e7ff',700),text(55,177,`${inn.runs}/${inn.wickets}`,38,'#eff8f1',700));
- elements.push(text(700,151,`${Math.floor(inn.legal/6)}.${inn.legal%6} overs`,18,'#eff8f1',700));
- const summary=m.result||(m.current>0?`Target ${Number(m.innings[0]?.runs||0)+1}`:'In progress');
- elements.push(text(700,179,summary,13,'#9bb8cc',400));
- let y=244;
- y=heading('Batting',y);
- elements.push(text(45,y,'BATTER',11,'#9bb8cc',700),text(570,y,'R',11,'#9bb8cc',700),text(635,y,'B',11,'#9bb8cc',700),text(700,y,'4s',11,'#9bb8cc',700),text(765,y,'6s',11,'#9bb8cc',700),text(830,y,'DISMISSAL',11,'#9bb8cc',700));
- y+=14;elements.push(line(y));y+=25;
- if(!rowsBatter.length){elements.push(text(45,y,'No batting data yet',13,'#668399'));y+=25;elements.push(line(y));y+=9}
- rowsBatter.forEach(([id,s])=>{
-  elements.push(text(45,y,playerName(id),13),text(570,y,s.runs||0,13),text(635,y,s.balls||0,13),text(700,y,s.fours||0,13),text(765,y,s.sixes||0,13),text(830,y,dismissalText(s),12,'#9bb8cc'));
-  y+=25;elements.push(line(y));y+=9;
+ elements.push(text(45,53,m.title||'Cricket match',31,'#eff8f1',700));
+ elements.push(text(45,82,[matchFormatLabel(m),m.venue,m.date].filter(Boolean).join(' · '),15,'#9bb8cc'));
+ elements.push(text(45,112,`RESULT · ${result}`,16,'#20d66b',700));
+ const toss=m.toss?`Toss · ${team(m.toss.winner)?.name||'Team'} won and chose to ${m.toss.decision==='bowl'?'bowl':'bat'}`:'';
+ if(toss)elements.push(text(45,139,toss,13,'#9bb8cc'));
+ let y=summaryItems.length?158:148;
+ const cardWidth=548,cardHeight=68;
+ summaryItems.forEach((item,index)=>{
+  const column=index%2,row=Math.floor(index/2),x=40+column*560,top=y+row*78;
+  elements.push(`<rect x="${x}" y="${top}" width="${cardWidth}" height="${cardHeight}" rx="12" fill="#0b2943" stroke="#1d5a77"/>`);
+  elements.push(text(x+18,top+24,`${item.label} · ${item.name}`,13,'#28e7ff',700));
+  if(item.inn)elements.push(text(x+18,top+53,`${item.inn.runs}/${item.inn.wickets}   •   ${totalOvers(item.inn)} overs`,21,'#eff8f1',700));
+  else elements.push(text(x+18,top+53,'Yet to bat',18,'#9bb8cc',700));
  });
- y+=17;y=heading('Bowling',y);
- elements.push(text(45,y,'BOWLER',11,'#9bb8cc',700),text(570,y,'O',11,'#9bb8cc',700),text(635,y,'M',11,'#9bb8cc',700),text(700,y,'R',11,'#9bb8cc',700),text(765,y,'W',11,'#9bb8cc',700),text(830,y,'ECON',11,'#9bb8cc',700));
- y+=14;elements.push(line(y));y+=25;
- if(!rowsBowler.length){elements.push(text(45,y,'No bowling data yet',13,'#668399'));y+=25;elements.push(line(y));y+=9}
- rowsBowler.forEach(([id,s])=>{
-  const legal=Number(s.legal)||0,economy=legal?(s.runs/(legal/6)).toFixed(2):'0.00';
-  elements.push(text(45,y,playerName(id),13),text(570,y,`${Math.floor(legal/6)}.${legal%6}`,13),text(635,y,s.maidens||0,13),text(700,y,s.runs||0,13),text(765,y,s.wickets||0,13),text(830,y,economy,12,'#9bb8cc'));
-  y+=25;elements.push(line(y));y+=9;
+ if(summaryItems.length)y+=Math.ceil(summaryItems.length/2)*78+20;
+ else y+=12;
+ innings.forEach(inn=>{
+  const index=Math.max(0,allInnings.indexOf(inn)),rowsBatter=Object.entries(inn.batters||{}),notOutPlayers=(m.squads?.[inn.batting]||[]).filter(id=>!inn.batters?.[id]).map(id=>[id,{runs:0,balls:0,fours:0,sixes:0,didNotBat:true}]),battingRows=[...rowsBatter,...notOutPlayers],rowsBowler=Object.entries(inn.bowlers||{});
+  const battingName=team(inn.batting)?.name||'Batting',runRate=inn.legal?(inn.runs/(inn.legal/6)).toFixed(2):'0.00';
+  elements.push(`<rect x="35" y="${y-15}" width="1130" height="54" rx="12" fill="#0b2943" stroke="#1d5a77"/>`);
+  elements.push(text(55,y+9,`${ordinal(index).toUpperCase()} INNINGS · ${battingName.toUpperCase()}`,17,'#28e7ff',700));
+  elements.push(text(55,y+31,`${inn.runs}/${inn.wickets}   •   ${totalOvers(inn)} overs   •   Run rate ${runRate}${index===1&&allInnings[0]?`   •   Target ${(Number(allInnings[0].runs)||0)+1}`:''}`,15,'#eff8f1',700));
+  y+=68;
+  y=heading('Batting',y);
+  elements.push(text(50,y,'BATTER',12,'#9bb8cc',700),text(570,y,'R',12,'#9bb8cc',700),text(640,y,'B',12,'#9bb8cc',700),text(710,y,'4s',12,'#9bb8cc',700),text(780,y,'6s',12,'#9bb8cc',700),text(850,y,'SR',12,'#9bb8cc',700),text(930,y,'DISMISSAL',12,'#9bb8cc',700));
+  y+=13;elements.push(line(y));y+=27;
+  if(!battingRows.length){elements.push(text(50,y,'No batting data recorded',14,'#668399'));y+=31;elements.push(line(y));y+=9}
+  battingRows.forEach(([id,s])=>{
+   elements.push(text(50,y,playerName(id),14),text(570,y,s.didNotBat?'—':s.runs||0,14),text(640,y,s.didNotBat?'—':s.balls||0,14),text(710,y,s.didNotBat?'—':s.fours||0,14),text(780,y,s.didNotBat?'—':s.sixes||0,14),text(850,y,s.didNotBat?'—':s.balls?(s.runs/s.balls*100).toFixed(1):'0.0',14),text(930,y,s.didNotBat?'Did not bat':dismissalText(s),13,'#9bb8cc'));
+   y+=28;elements.push(line(y));y+=8;
+  });
+  const extras=inn.extras||{},extraTotal=Object.values(extras).reduce((sum,value)=>sum+(Number(value)||0),0);
+  const extrasDetail=[['Wides',extras.wide],['No balls',extras.noball],['Byes',extras.bye],['Leg byes',extras.legbye],['Overthrows',extras.overthrow],['Penalty',extras.penalty]].map(([label,value])=>`${label} ${Number(value)||0}`).join(' · ');
+  y+=7;elements.push(text(50,y,`Extras ${extraTotal}  (${extrasDetail})`,13,'#9bb8cc'));y+=32;
+  y=heading('Bowling',y);
+  elements.push(text(50,y,'BOWLER',12,'#9bb8cc',700),text(700,y,'O',12,'#9bb8cc',700),text(790,y,'M',12,'#9bb8cc',700),text(880,y,'R',12,'#9bb8cc',700),text(970,y,'W',12,'#9bb8cc',700),text(1060,y,'ECON',12,'#9bb8cc',700));
+  y+=13;elements.push(line(y));y+=27;
+  if(!rowsBowler.length){elements.push(text(50,y,'No bowling data recorded',14,'#668399'));y+=31;elements.push(line(y));y+=9}
+  rowsBowler.forEach(([id,s])=>{
+   const legal=Number(s.legal)||0,economy=legal?(s.runs/(legal/6)).toFixed(2):'0.00';
+   elements.push(text(50,y,playerName(id),14),text(700,y,`${Math.floor(legal/6)}.${legal%6}`,14),text(790,y,s.maidens||0,14),text(880,y,s.runs||0,14),text(970,y,s.wickets||0,14),text(1060,y,economy,14,'#9bb8cc'));
+   y+=28;elements.push(line(y));y+=8;
+  });
+  y+=35;
  });
- y+=18;elements.push(text(45,y,`Extras: ${Object.entries(inn.extras||{}).map(([k,v])=>`${k} ${v}`).join(' · ')||'0'}`,13,'#9bb8cc'));y+=27;
- if(m.playerOfMatch){y+=30;elements.push(text(45,y,`Player of the Match: ${playerName(m.playerOfMatch)}`,15,'#20d66b',700))}
- y+=55;elements.push(text(40,y,'CRICDAIRY · Match scorecard',11,'#668399',400));
+ if(m.playerOfMatch){y+=8;elements.push(text(45,y,`PLAYER OF THE MATCH · ${playerName(m.playerOfMatch)}`,17,'#20d66b',700));y+=34}
+ y+=20;elements.push(text(45,y,'CRICDAIRY · Official match scorecard',11,'#668399',400));
  const height=y+28;
  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${elements.join('')}</svg>`;
 }
 function downloadScoreImage(){
  const m=activeMatch();if(!m)return toast('Open a match first');
  if(m.status!=='completed')return toast('Scorecards can be shared after the match is complete');
- const url=URL.createObjectURL(new Blob([scorecardSvg(m,getInnings(m))],{type:'image/svg+xml;charset=utf-8'})),image=new Image();
+ const url=URL.createObjectURL(new Blob([scorecardSvg(m)],{type:'image/svg+xml;charset=utf-8'})),image=new Image();
  image.onload=()=>{
   const scale=2,canvas=document.createElement('canvas');canvas.width=image.naturalWidth*scale;canvas.height=image.naturalHeight*scale;
   const context=canvas.getContext('2d');
@@ -789,24 +814,29 @@ async function shareScoreImage(){
  }
 }
 function concatBytes(parts){const length=parts.reduce((sum,part)=>sum+part.length,0),result=new Uint8Array(length);let offset=0;parts.forEach(part=>{result.set(part,offset);offset+=part.length});return result}
-function pdfFromJpeg(jpeg,width,height){
- const encoder=new TextEncoder(),ascii=value=>encoder.encode(value),pageWidth=595,pageHeight=842,scale=Math.min(535/width,782/height),imageWidth=width*scale,imageHeight=height*scale,x=(pageWidth-imageWidth)/2,y=(pageHeight-imageHeight)/2;
- const content=ascii(`q\n${imageWidth.toFixed(2)} 0 0 ${imageHeight.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm\n/Im0 Do\nQ\n`);
- const objects=[
+function pdfFromJpegs(pages){
+ const encoder=new TextEncoder(),ascii=value=>encoder.encode(value),pageWidth=595,pageHeight=842;
+ const pageIds=pages.map((_,index)=>3+index*3),objects=[
   [ascii('<< /Type /Catalog /Pages 2 0 R >>')],
-  [ascii('<< /Type /Pages /Kids [3 0 R] /Count 1 >>')],
-  [ascii(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>`)],
-  [ascii(`<< /Length ${content.length} >>\nstream\n`),content,ascii('endstream')],
-  [ascii(`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`),jpeg,ascii('\nendstream')]
+  [ascii(`<< /Type /Pages /Kids [${pageIds.map(id=>`${id} 0 R`).join(' ')}] /Count ${pages.length} >>`)]
  ];
+ pages.forEach((page,index)=>{
+  const pageId=pageIds[index],contentId=pageId+1,imageId=pageId+2,scale=Math.min(535/page.width,782/page.height),imageWidth=page.width*scale,imageHeight=page.height*scale,x=(pageWidth-imageWidth)/2,y=(pageHeight-imageHeight)/2;
+  const content=ascii(`q\n${imageWidth.toFixed(2)} 0 0 ${imageHeight.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm\n/Im0 Do\nQ\n`);
+  objects.push(
+   [ascii(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`)],
+   [ascii(`<< /Length ${content.length} >>\nstream\n`),content,ascii('endstream')],
+   [ascii(`<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.jpeg.length} >>\nstream\n`),page.jpeg,ascii('\nendstream')]
+  );
+ });
  const parts=[ascii('%PDF-1.4\n')],offsets=[0];let offset=parts[0].length;
  objects.forEach((object,index)=>{offsets.push(offset);const bytes=concatBytes([ascii(`${index+1} 0 obj\n`),...object,ascii('\nendobj\n')]);parts.push(bytes);offset+=bytes.length});
  const xrefOffset=offset,xref=`xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(1).map(value=>`${String(value).padStart(10,'0')} 00000 n \n`).join('')}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
  parts.push(ascii(xref));return new Blob(parts,{type:'application/pdf'});
 }
-function createScorecardPdf(m,inn){
+function renderScorecardJpeg(svg){
  return new Promise((resolve,reject)=>{
-  const svgUrl=URL.createObjectURL(new Blob([scorecardSvg(m,inn)],{type:'image/svg+xml;charset=utf-8'})),image=new Image();
+  const svgUrl=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'})),image=new Image();
   image.onload=()=>{
    URL.revokeObjectURL(svgUrl);
    const scale=1.5,canvas=document.createElement('canvas');canvas.width=Math.ceil(image.naturalWidth*scale);canvas.height=Math.ceil(image.naturalHeight*scale);
@@ -814,19 +844,25 @@ function createScorecardPdf(m,inn){
    context.fillStyle='#061226';context.fillRect(0,0,canvas.width,canvas.height);context.scale(scale,scale);context.drawImage(image,0,0);
    canvas.toBlob(async blob=>{
     if(!blob)return reject(new Error('Could not encode the PDF scorecard'));
-    try{resolve(pdfFromJpeg(new Uint8Array(await blob.arrayBuffer()),canvas.width,canvas.height))}
-    catch(error){reject(new Error(`Could not create the PDF file: ${error.message}`))}
+    try{resolve({jpeg:new Uint8Array(await blob.arrayBuffer()),width:canvas.width,height:canvas.height})}
+    catch(error){reject(new Error(`Could not encode the PDF scorecard: ${error.message}`))}
    },'image/jpeg',0.94);
   };
   image.onerror=()=>{URL.revokeObjectURL(svgUrl);reject(new Error('Could not render the PDF scorecard'))};
   image.src=svgUrl;
  });
 }
+async function createScorecardPdf(m){
+ const innings=m.innings||[];
+ if(!innings.length)throw new Error('No innings are available for this scorecard');
+ const pages=await Promise.all(innings.map(inn=>renderScorecardJpeg(scorecardSvg(m,[inn]))));
+ return pdfFromJpegs(pages);
+}
 async function shareScorecardPdf(){
  const m=activeMatch();if(!m)return toast('Open a match first');
  if(m.status!=='completed')return toast('Scorecards can be shared after the match is complete');
  try{
-  const pdf=await createScorecardPdf(m,getInnings(m)),filename=`${(m.title||'match').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'match'}-scorecard.pdf`,file=new File([pdf],filename,{type:'application/pdf'});
+  const pdf=await createScorecardPdf(m),filename=`${(m.title||'match').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'match'}-scorecard.pdf`,file=new File([pdf],filename,{type:'application/pdf'});
   if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:m.title||'Cricket scorecard'});toast('Scorecard PDF shared');return}
   const url=URL.createObjectURL(pdf),link=document.createElement('a');link.href=url;link.download=filename;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);toast('PDF downloaded. Share it from your device.');
  }catch(error){if(error.name==='AbortError')return;toast(`Could not share scorecard PDF: ${error.message}`)}
