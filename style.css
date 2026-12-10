@@ -408,4 +408,27 @@ input,select{background:#041323;border-color:#17445f}
  #scorer>.section-head>.actions{gap:5px}
  #scorer #addMatchPlayer,#scorer #backLive{padding:8px 7px;font-size:10px}
 }
+
+#scorer .target-text{display:block;margin-top:5px;color:#b9d8e6;font-size:10px;line-height:1.35}
+#scorer .live-insights{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+.over-by-over-panel{margin-top:14px}
+.innings-over-summary+.innings-over-summary{margin-top:20px;padding-top:14px;border-top:1px solid #17405a}
+.innings-over-summary h4{margin:0 0 10px;color:#d9efff}
+.over-by-over-row{display:flex;align-items:flex-start;gap:14px;padding:8px 0;border-top:1px solid #17354d}
+.over-by-over-row>b{flex:0 0 64px;color:#9bb8cc;font-size:12px}
+.over-by-over-row>div{display:flex;flex-wrap:wrap;gap:4px}
+.over-by-over-row .over-pill{margin:0}
+.first-innings-dialog{width:min(720px,94vw);max-height:85vh;overflow:auto}
+.first-innings-dialog>button{margin-top:12px}
+#firstInningsScorecard table{table-layout:auto}
+#firstInningsScorecard td:last-child{min-width:140px}
+#shareScorecardDialog .actions{flex-wrap:wrap}
+@media(max-width:650px){
+ .over-by-over-row{gap:7px}
+ .over-by-over-row>b{flex-basis:50px;font-size:10px}
+ #scorer .scorecard-panel>.section-head .actions button{padding:6px 7px;font-size:9px}
+}
+@media print{
+ #scorer .current-over-panel,#scorer #overByOverPanel,#scorer #firstInningsDialog,#scorer #shareScorecardDialog{display:none!important}
+}
 .player-of-match-award{margin-top:14px;padding:11px 13px;border:1px solid #28633b;border-radius:10px;background:#10251a;color:var(--green)}
