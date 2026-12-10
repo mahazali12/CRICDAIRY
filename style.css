@@ -191,6 +191,22 @@ input,select{background:#041323;border-color:#17445f}
 #teamplayerhistory .career-history-summary b{color:#5ceaf1;font-size:19px}
 #teamplayerhistory #teamHistoryTable table,#teamplayerhistory #playerHistoryTable table{min-width:680px}
 #teamplayerhistory #teamHistoryTable button,#teamplayerhistory #playerHistoryTable button{padding:7px 10px;font-size:11px}
+#teamplayerhistory .career-subsection{margin-top:24px;padding-top:18px;border-top:1px solid #17425e}
+#teamplayerhistory .career-subsection h3{margin:0 0 8px}
+#teamplayerhistory #teamPlayerPerformance table{min-width:1120px}
+#teamplayerhistory .career-profile-heading{display:flex;align-items:center;gap:14px;margin:12px 0;padding:16px;border:1px solid #15516b;border-radius:14px;background:linear-gradient(115deg,#082a3a,#07172a)}
+#teamplayerhistory .career-profile-heading h2{margin:3px 0;font-size:20px}
+#teamplayerhistory .career-profile-heading small{color:#5ceaf1;font-size:9px;letter-spacing:1.5px}
+#teamplayerhistory .career-profile-heading p{margin:0;color:var(--muted);font-size:11px}
+#teamplayerhistory .career-profile-heading img,.career-team-mark{width:52px;height:52px;flex:0 0 52px;border-radius:50%;object-fit:cover;border:2px solid #21d8d1}
+.career-team-mark{display:grid;place-items:center;background:linear-gradient(145deg,#087c56,#0a3854);color:#eafff5;font-weight:800;font-size:24px}
+#teamplayerhistory .career-player-link{padding:5px 7px;text-align:left;color:#5ceaf1}
+#teamplayerhistory .career-role{display:block;color:var(--muted);font-size:10px;padding-left:7px}
+.career-roster-row{gap:9px}
+.career-roster-row>div{flex:1}
+.career-roster-row button{flex:0 0 auto;padding:7px 10px;font-size:10px}
+.career-roster-row small{margin-left:0;text-align:left}
+.career-roster-row img{width:36px;height:36px;object-fit:cover;border-radius:50%}
 #tournaments>.panel{margin-bottom:16px}
 .tournament-row{display:flex;align-items:center;gap:12px;margin:9px 0;padding:11px 12px;border:1px solid #194a62;border-radius:12px;background:linear-gradient(100deg,#09283c,#07182a)}
 .tournament-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:#332b0c;color:var(--gold);font-size:19px}
@@ -432,3 +448,16 @@ input,select{background:#041323;border-color:#17445f}
  #scorer .current-over-panel,#scorer #overByOverPanel,#scorer #firstInningsDialog,#scorer #shareScorecardDialog{display:none!important}
 }
 .player-of-match-award{margin-top:14px;padding:11px 13px;border:1px solid #28633b;border-radius:10px;background:#10251a;color:var(--green)}
+.celebration-banner{position:fixed;z-index:40;top:calc(90px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(520px,calc(100vw - 28px));display:flex;align-items:center;gap:14px;padding:16px 19px;border:1px solid #30e99c;border-radius:18px;background:linear-gradient(120deg,#062a25f5,#0b2039f5);box-shadow:0 12px 45px #000b,0 0 28px #19e99c55;color:#f4fffb;pointer-events:none;animation:celebration-pop .42s cubic-bezier(.2,.8,.2,1) both}
+.celebration-banner>div{flex:1;min-width:0}
+.celebration-banner small,.celebration-banner strong,.celebration-banner p{display:block}
+.celebration-banner small{font-size:9px;letter-spacing:2px;color:#75e8cc}
+.celebration-banner strong{margin:3px 0;font-size:clamp(18px,4vw,25px);letter-spacing:.5px}
+.celebration-banner p{margin:0;color:#c5eadd;font-size:13px}
+.celebration-icon{font-size:34px;filter:drop-shadow(0 0 9px #41ffae)}
+.celebration-spark{font-size:24px;color:#ffd65a;animation:celebration-spark 1s ease-in-out infinite alternate}
+.celebration-century,.celebration-fiveWicket,.celebration-hattrick{border-color:#ffd45e;box-shadow:0 12px 45px #000b,0 0 30px #ffc93f66}
+.celebration-win{border-color:#43f49b;background:linear-gradient(120deg,#073b23f5,#09263bf5);box-shadow:0 12px 45px #000b,0 0 34px #43f49b88}
+@keyframes celebration-pop{from{opacity:0;transform:translate(-50%,-18px) scale(.9)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+@keyframes celebration-spark{from{transform:rotate(-14deg) scale(.8)}to{transform:rotate(14deg) scale(1.15)}}
+@media print{.celebration-banner{display:none!important}}

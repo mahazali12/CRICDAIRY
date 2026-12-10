@@ -1,8 +1,22 @@
 let state, currentId=null, undoStack=[], pendingExtra=null, cloudUser=null, cloudScope='local', cloudReady=false, cloudUpdatedAt=null, cloudDirty=false, cloudSyncTimer=null, cloudSyncInFlight=false, installPrompt=null, offlineBackupSession=false, phoneOtpContact='', scoreImageBlob=null, scoreImageUrl=null, scoreImageFilename='scorecard.png';
+let celebrationQueue=[],celebrationTimer=null;
 const OFFLINE_BACKUP_SESSION_KEY='cricdairy_offline_account_v1';
 const $=id=>document.getElementById(id), uid=()=>Math.random().toString(36).slice(2,10);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(s){$('toast').textContent=s;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2300)}
+function queueCelebration(type,title,detail,icon){
+ celebrationQueue.push({type,title,detail,icon});
+ if(!celebrationTimer)celebrationTimer=setTimeout(()=>{celebrationTimer=null;showNextCelebration()},0);
+}
+function showNextCelebration(){
+ if(celebrationTimer)return;
+ if(document.querySelector('dialog[open]'))return;
+ const item=celebrationQueue.shift(),banner=$('celebrationBanner');
+ if(!item){banner.classList.add('hidden');return}
+ banner.className=`celebration-banner celebration-${item.type}`;
+ banner.innerHTML=`<span class="celebration-icon">${esc(item.icon)}</span><div><small>CRICDAIRY MOMENT</small><strong>${esc(item.title)}</strong><p>${esc(item.detail)}</p></div><span class="celebration-spark">✦</span>`;
+ celebrationTimer=setTimeout(()=>{banner.classList.add('hidden');celebrationTimer=null;showNextCelebration()},2800);
+}
 function readOfflineBackupSession(){try{return JSON.parse(localStorage.getItem(OFFLINE_BACKUP_SESSION_KEY)||'null')}catch(error){return null}}
 function save(){Store.save(state,cloudScope).catch(error=>toast(`Offline save failed: ${error.message}`));renderAll();if(cloudUser&&cloudReady){cloudDirty=true;queueCloudSync()}}
 function updateOfflineTag(){
@@ -171,6 +185,7 @@ async function signOutOfflineBackup(){
  state=normalizeState(await Store.load('local'));renderAll();updateAccountUI();$('login').classList.remove('hidden');$('cloudAuthMsg').textContent='';
 }
 function setup(){
+ document.querySelectorAll('dialog').forEach(dialog=>dialog.addEventListener('close',()=>setTimeout(showNextCelebration,0)));
  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;$('installApp').classList.remove('hidden')});
  window.addEventListener('appinstalled',()=>{$('installApp').classList.add('hidden');installPrompt=null;toast('CRICDAIRY installed')});
  $('installApp').onclick=async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$('installApp').classList.add('hidden')};
@@ -449,7 +464,7 @@ function confirmPlayerChange(){
  save();renderScorer();$('playerChangeDialog').close();toast(`${slot==='bowler'?'Bowler':slot==='striker'?'Batter': 'Batter'} selected`);
  if(m.pendingSelections?.length)openNextPendingSelection();
 }
-function newInnings(bat,bowl){return {batting:bat,bowling:bowl,runs:0,wickets:0,legal:0,balls:[],batters:{},bowlers:{},extras:{wide:0,noball:0,bye:0,legbye:0,overthrow:0,penalty:0},partnership:0,partnershipBalls:0}}
+function newInnings(bat,bowl){return {batting:bat,bowling:bowl,runs:0,wickets:0,legal:0,balls:[],batters:{},bowlers:{},extras:{wide:0,noball:0,bye:0,legbye:0,overthrow:0,penalty:0},partnership:0,partnershipBalls:0,wicketStreak:0,wicketStreakBowler:''}}
 function getInnings(m){const inn=m.innings[m.current];if(!inn.extras)inn.extras={};if(!Object.prototype.hasOwnProperty.call(inn.extras,'overthrow'))inn.extras.overthrow=0;if(!Number.isFinite(inn.partnershipBalls))inn.partnershipBalls=0;return inn}
 function bowlerOverLimit(m){
  const formatCaps={T10:2,T20:4,'ODI 50 Overs':10},formatCap=formatCaps[m.format];
@@ -464,7 +479,7 @@ function fillBowlerPick(id,m,inn,players,selected){
  $(id).innerHTML='<option value="">Select player</option>'+players.map(p=>{const legal=Number(inn.bowlers?.[p.id]?.legal)||0;return `<option value="${p.id}" ${p.id===selected?'selected':''}>${esc(p.name)} — ${Math.floor(legal/6)}.${legal%6}/${limit} overs</option>`}).join('');
 }
 function batter(inn,id){if(!inn.batters[id])inn.batters[id]={runs:0,balls:0,fours:0,sixes:0,out:false,dismissal:''};return inn.batters[id]}
-function bowler(inn,id){if(!inn.bowlers[id])inn.bowlers[id]={legal:0,runs:0,wickets:0,maidens:0,wides:0,noballs:0};return inn.bowlers[id]}
+function bowler(inn,id){if(!inn.bowlers[id])inn.bowlers[id]={legal:0,runs:0,wickets:0,maidens:0,wides:0,noballs:0,hatTricks:0};return inn.bowlers[id]}
 function snapshot(m){undoStack.push(JSON.stringify(m));if(undoStack.length>40)undoStack.shift()}
 function addBall(runs,type='run',extraRuns=0,legal=true,offBat=false,noBallExtraType='bat',overthrowRunType='bat'){
  const m=activeMatch();if(!m||m.status!=='live'||m.inningsBreak)return;const inn=getInnings(m);
@@ -472,11 +487,13 @@ function addBall(runs,type='run',extraRuns=0,legal=true,offBat=false,noBallExtra
  if(!['run','wide','noball','bye','legbye','overthrow','penalty'].includes(type))return toast('Unsupported scoring type');
  if(bowlerAtLimit(m,inn,m.bowler))return toast(`${playerName(m.bowler)} has reached the ${bowlerOverLimit(m)}-over limit`);
  snapshot(m);
- const bat=batter(inn,m.striker),bw=bowler(inn,m.bowler);
+ const bat=batter(inn,m.striker),bw=bowler(inn,m.bowler),previousBatterRuns=bat.runs;
  const noBallByes=type==='noball'&&['bye','legbye'].includes(noBallExtraType),overthrowByes=type==='overthrow'&&['bye','legbye'].includes(overthrowRunType);
  const total=type==='run'?runs:extraRuns+(['wide','noball'].includes(type)?1:0);
  const batRuns=type==='run'?runs:['noball','overthrow'].includes(type)&&offBat?extraRuns:0;
  if(type==='run'||(['noball','overthrow'].includes(type)&&offBat)){bat.runs+=batRuns;bat.balls++;if(batRuns===4)bat.fours++;if(batRuns===6)bat.sixes++}
+ if(previousBatterRuns<50&&bat.runs>=50)queueCelebration('fifty','HALF CENTURY!',`${playerName(m.striker)} reaches ${bat.runs} runs`,'🏏');
+ if(previousBatterRuns<100&&bat.runs>=100)queueCelebration('century','CENTURY!',`${playerName(m.striker)} reaches ${bat.runs} runs`,'💯');
  if(type==='noball'&&noBallByes){
   inn.extras.noball=(Number(inn.extras.noball)||0)+1;
   inn.extras[noBallExtraType]=(Number(inn.extras[noBallExtraType])||0)+extraRuns;
@@ -486,6 +503,7 @@ function addBall(runs,type='run',extraRuns=0,legal=true,offBat=false,noBallExtra
  if(type==='wide')bw.wides++;
  if(type==='noball')bw.noballs++;
  inn.runs+=total;inn.partnership+=total;
+ inn.wicketStreak=0;inn.wicketStreakBowler='';
  if(noBallByes)bw.runs++;
  else if(type==='overthrow'&&!offBat){}
  else if(!['bye','legbye','penalty'].includes(type))bw.runs+=total;
@@ -497,7 +515,7 @@ function addBall(runs,type='run',extraRuns=0,legal=true,offBat=false,noBallExtra
  if(type!=='penalty'&&strikeRuns%2===1)[m.striker,m.non]=[m.non,m.striker];
  if(legal&&inn.legal%6===0)[m.striker,m.non]=[m.non,m.striker];
  const targetReached=m.current===1&&inn.runs>(m.innings[0]?.runs||0),overCompleted=legal&&inn.legal>0&&inn.legal%6===0;
- if(targetReached){m.status='completed';m.result=matchResult(m);toast(`Target reached. ${m.result}`)}
+ if(targetReached){m.status='completed';m.result=matchResult(m);celebrateMatchWin(m);toast(`Target reached. ${m.result}`)}
  else if(m.overs&&inn.legal>=m.overs*6)endInnings(false);
  else if(overCompleted&&m.status==='live'&&!m.inningsBreak){m.pendingSelections=m.pendingSelections||[];m.pendingPreviousBowler=m.bowler;m.bowler=null;m.pendingSelections.push('bowler')}
  save();renderScorer();
@@ -564,9 +582,15 @@ function wicket(kind,outId,_nextBatter=null,fielderId=null){
  if(needsIncoming&&!candidates.length)return toast('No eligible batter is available; add a player to the batting team before recording this wicket.');
  snapshot(m);
  const outSlot=outId===m.striker?'striker':'non';
- const b=batter(inn,outId),bw=bowler(inn,m.bowler);b.out=true;b.dismissal=kind;b.dismissalFielder=fielderId||'';b.dismissalBowler=['Run Out','Retired Out','Obstructing the Field'].includes(kind)?'':m.bowler;b.balls++;
+ const b=batter(inn,outId),bw=bowler(inn,m.bowler),bowlerCredited=!['Run Out','Retired Out','Obstructing the Field'].includes(kind);b.out=true;b.dismissal=kind;b.dismissalFielder=fielderId||'';b.dismissalBowler=bowlerCredited?m.bowler:'';b.balls++;
  inn.wickets++;inn.partnership=0;inn.partnershipBalls=0;
- if(!['Run Out','Retired Out','Obstructing the Field'].includes(kind))bw.wickets++;
+ if(bowlerCredited){
+  bw.wickets++;
+  inn.wicketStreak=inn.wicketStreakBowler===m.bowler?(inn.wicketStreak||0)+1:1;
+  inn.wicketStreakBowler=m.bowler;
+  if(inn.wicketStreak===3){bw.hatTricks=(Number(bw.hatTricks)||0)+1;queueCelebration('hattrick','HAT-TRICK!',`${playerName(m.bowler)} takes three wickets in a row`,'🎩')}
+  if(bw.wickets===5)queueCelebration('fiveWicket','FIVE-WICKET HAUL!',`${playerName(m.bowler)} has taken 5 wickets`,'🎯');
+ }else{inn.wicketStreak=0;inn.wicketStreakBowler=''}
  inn.balls.push({runs:0,total:0,type:'wicket',legal:true,text:'W'});inn.legal++;bw.legal++;
  if(outSlot==='striker')m.striker=null;else m.non=null;
  if(inn.wickets>=10)endInnings(false);
@@ -583,7 +607,7 @@ function endInnings(ask=true){
  if(ask&&!confirm('End this innings?'))return;
  let completed=false;
  if(m.current===0){m.inningsBreak=true;toast('First innings saved. Start the second innings when ready.')}
- else{m.status='completed';m.result=matchResult(m);completed=true;toast('Match completed')}
+ else{m.status='completed';m.result=matchResult(m);completed=true;celebrateMatchWin(m);toast('Match completed')}
  save();renderScorer();
  if(completed)openPlayerOfMatchDialog();
 }
@@ -593,7 +617,8 @@ function startSecondInnings(){
  save();renderScorer();openStartingPlayersDialog();
 }
 function matchResult(m){const a=m.innings[0]?.runs||0,b=m.innings[1]?.runs||0;if(a===b)return 'Match tied';return b>a?`${team(m.innings[1].batting)?.name||'Team'} won`:`${team(m.innings[0].batting)?.name||'Team'} won`}
-function finishMatch(){const m=activeMatch();if(!m||m.status!=='live')return;if(!confirm('Finish this match now?'))return;m.status='completed';m.result=matchResult(m);save();page('scorer');openPlayerOfMatchDialog()}
+function celebrateMatchWin(m){if(m.result&&m.result!=='Match tied')queueCelebration('win','MATCH WON!',m.result,'🏆')}
+function finishMatch(){const m=activeMatch();if(!m||m.status!=='live')return;if(!confirm('Finish this match now?'))return;m.status='completed';m.result=matchResult(m);celebrateMatchWin(m);save();page('scorer');openPlayerOfMatchDialog()}
 function playerOfMatchPlayers(m){
  const ids=(m.teams||[]).flatMap(id=>matchPlayers(m,id).map(p=>p.id));
  return [...new Set(ids)].map(id=>state.players.find(p=>p.id===id)).filter(Boolean);
@@ -819,7 +844,13 @@ function matchCard(m){
 function bindCards(){document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{currentId=b.dataset.open;page('scorer')});document.querySelectorAll('[data-share-match]').forEach(b=>b.onclick=()=>{const match=state.matches.find(item=>item.id===b.dataset.shareMatch);if(!match||match.status!=='completed')return toast('Scorecards can be shared after the match is complete');currentId=match.id;page('scorer');openShareScorecardDialog()})}
 function renderLive(){$('liveMatches').innerHTML=state.matches.filter(m=>m.status==='live').map(matchCard).join('')||'No live matches.';bindCards()}
 function renderHistory(){const q=($('historySearch')?.value||'').toLowerCase();const arr=state.matches.filter(m=>(m.title+' '+m.venue+' '+m.teams.map(id=>team(id)?.name).join(' ')).toLowerCase().includes(q));$('historyList').innerHTML=arr.map(matchCard).join('')||'No matching matches.';bindCards()}
-function renderTeams(){$('teamList').innerHTML=state.teams.map(t=>`<div class="player-row"><b>${esc(t.name)}</b><small>${t.managed===false?'Opponent • match scoring':'Managed team'} • ${playersFor(t.id).length} players</small></div>`).join('')||'<p class="muted">No teams added.</p>';$('playerList').innerHTML=state.players.map(p=>`<div class="player-row">${p.photo?`<img src="${p.photo}">`:'<span>🏏</span>'}<div><b>${esc(p.name)}</b><small>${esc(team(p.teamId)?.name||'')} • ${esc(p.role)}</small></div></div>`).join('')||'<p class="muted">No players added.</p>'}
+function renderTeams(){
+ $('teamList').innerHTML=state.teams.map(t=>`<div class="player-row career-roster-row"><div><b>${esc(t.name)}</b><small>${t.managed===false?'Opponent • match scoring':'Managed team'} • ${playersFor(t.id).length} players</small></div><button class="ghost" data-open-team-career="${esc(t.id)}">Performance</button></div>`).join('')||'<p class="muted">No teams added.</p>';
+ $('playerList').innerHTML=state.players.map(p=>`<div class="player-row career-roster-row">${p.photo?`<img src="${p.photo}" alt="">`:'<span>🏏</span>'}<div><b>${esc(p.name)}</b><small>${esc(team(p.teamId)?.name||'')} • ${esc(p.role)}</small></div><button class="ghost" data-open-player-career="${esc(p.id)}">Career</button></div>`).join('')||'<p class="muted">No players added.</p>';
+ document.querySelectorAll('[data-open-team-career]').forEach(button=>button.onclick=()=>openTeamCareer(button.dataset.openTeamCareer));
+ document.querySelectorAll('[data-open-player-career]').forEach(button=>button.onclick=()=>openPlayerCareer(button.dataset.openPlayerCareer));
+}
+function openTeamCareer(teamId){$('teamHistorySelect').value=teamId;page('teamplayerhistory');showCareerHistory('team');renderTeamHistory(teamId)}
 function showCareerHistory(type){const teamSelected=type==='team';$('teamHistoryPane').classList.toggle('hidden',!teamSelected);$('playerHistoryPane').classList.toggle('hidden',teamSelected);$('teamHistoryTab').classList.toggle('primary',teamSelected);$('teamHistoryTab').classList.toggle('ghost',!teamSelected);$('playerHistoryTab').classList.toggle('primary',!teamSelected);$('playerHistoryTab').classList.toggle('ghost',teamSelected);$('teamHistoryTab').setAttribute('aria-selected',String(teamSelected));$('playerHistoryTab').setAttribute('aria-selected',String(!teamSelected))}
 function renderCareerHistory(){
  const teamSelect=$('teamHistorySelect'),playerSelect=$('playerHistorySelect');
@@ -830,17 +861,64 @@ function renderCareerHistory(){
  playerSelect.value=state.players.some(p=>p.id===previousPlayer)?previousPlayer:state.players[0]?.id||'';
  renderTeamHistory(teamSelect.value);renderPlayerHistory(playerSelect.value);
 }
+function playerCareerStats(playerId,matchSet=state.matches){
+ const player=state.players.find(p=>p.id===playerId);
+ const matches=matchSet.filter(m=>{
+  const squad=m.squads?.[player?.teamId],selected=Array.isArray(squad)?squad.includes(playerId):!m.squads&&m.teams?.includes(player?.teamId);
+  const hasStats=(m.innings||[]).some(inn=>inn.batters?.[playerId]||inn.bowlers?.[playerId]||Object.values(inn.batters||{}).some(s=>s.dismissalFielder===playerId));
+  return selected||hasStats;
+ });
+ const batting=matches.flatMap(m=>(m.innings||[]).map(inn=>inn.batters?.[playerId]).filter(Boolean));
+ const bowling=matches.flatMap(m=>(m.innings||[]).map(inn=>inn.bowlers?.[playerId]).filter(Boolean));
+ const runs=batting.reduce((sum,s)=>sum+(Number(s.runs)||0),0),balls=batting.reduce((sum,s)=>sum+(Number(s.balls)||0),0);
+ const dismissals=batting.filter(s=>s.out).length,wickets=bowling.reduce((sum,s)=>sum+(Number(s.wickets)||0),0);
+ const conceded=bowling.reduce((sum,s)=>sum+(Number(s.runs)||0),0),legal=bowling.reduce((sum,s)=>sum+(Number(s.legal)||0),0);
+ const fifties=batting.filter(s=>Number(s.runs)>=50&&Number(s.runs)<100).length,centuries=batting.filter(s=>Number(s.runs)>=100).length;
+ const fiveWicketHauls=bowling.filter(s=>Number(s.wickets)>=5).length,hatTricks=bowling.reduce((sum,s)=>sum+(Number(s.hatTricks)||0),0);
+ const bestBowling=bowling.filter(s=>Number(s.wickets)>0).sort((a,b)=>Number(b.wickets)-Number(a.wickets)||Number(a.runs)-Number(b.runs))[0]||null;
+ const fieldingDismissals=matches.reduce((count,m)=>count+(m.innings||[]).reduce((sum,inn)=>sum+Object.values(inn.batters||{}).filter(s=>s.dismissalFielder===playerId).length,0),0);
+ return {matches,batting,bowling,runs,balls,dismissals,wickets,conceded,legal,fifties,centuries,fiveWicketHauls,hatTricks,bestBowling,fieldingDismissals,highestScore:batting.reduce((best,s)=>Math.max(best,Number(s.runs)||0),0),fours:batting.reduce((sum,s)=>sum+(Number(s.fours)||0),0),sixes:batting.reduce((sum,s)=>sum+(Number(s.sixes)||0),0)};
+}
+function teamOutcome(m,teamId){
+ if(m.result==='Match tied')return 'tie';
+ const own=(m.innings||[]).filter(inn=>inn.batting===teamId).reduce((sum,inn)=>sum+(Number(inn.runs)||0),0);
+ const against=(m.innings||[]).filter(inn=>inn.batting!==teamId).reduce((sum,inn)=>sum+(Number(inn.runs)||0),0);
+ return own===against?'tie':own>against?'win':'loss';
+}
+function bindCareerPlayerLinks(){
+ document.querySelectorAll('[data-career-player]').forEach(button=>button.onclick=()=>openPlayerCareer(button.dataset.careerPlayer));
+}
+function openPlayerCareer(playerId){
+ $('playerHistorySelect').value=playerId;
+ page('teamplayerhistory');
+ showCareerHistory('player');
+ renderPlayerHistory(playerId);
+}
 function renderTeamHistory(teamId){
- const summary=$('teamHistorySummary'),table=$('teamHistoryTable');
- if(!teamId){summary.innerHTML='';table.innerHTML='<p class="muted">Add a team to view its match history.</p>';return}
+ const summary=$('teamHistorySummary'),table=$('teamHistoryTable'),performance=$('teamPlayerPerformance'),heading=$('teamCareerHeading');
+ if(!teamId){heading.innerHTML='';summary.innerHTML='';table.innerHTML='<p class="muted">Add a team to view its match history.</p>';performance.innerHTML='';return}
+ const selectedTeam=team(teamId);
+ heading.innerHTML=`<div class="career-team-mark">${esc((selectedTeam?.name||'?').slice(0,1).toUpperCase())}</div><div><small>TEAM PERFORMANCE</small><h2>${esc(selectedTeam?.name||'Team')}</h2><p>${selectedTeam?.managed===false?'Opponent team':'Managed team'} · ${playersFor(teamId).length} registered players</p></div>`;
  const matches=state.matches.filter(m=>m.teams?.includes(teamId));
  const complete=matches.filter(m=>m.status==='completed'),live=matches.filter(m=>m.status==='live');
- const outcomes=complete.map(m=>{const own=m.innings?.find(i=>i.batting===teamId),other=m.innings?.find(i=>i.batting!==teamId);return own&&other?(own.runs===other.runs?'tie':own.runs>other.runs?'win':'loss'):'unknown'});
- summary.innerHTML=careerMetrics([['Matches',matches.length],['Completed',complete.length],['Live',live.length],['Wins',outcomes.filter(x=>x==='win').length],['Losses',outcomes.filter(x=>x==='loss').length],['Ties',outcomes.filter(x=>x==='tie').length]]);
+ const outcomes=complete.map(m=>teamOutcome(m,teamId)),battingInnings=matches.flatMap(m=>(m.innings||[]).filter(inn=>inn.batting===teamId)),bowlingInnings=matches.flatMap(m=>(m.innings||[]).filter(inn=>inn.bowling===teamId));
+ const wins=outcomes.filter(x=>x==='win').length,losses=outcomes.filter(x=>x==='loss').length,ties=outcomes.filter(x=>x==='tie').length;
+ const runsFor=battingInnings.reduce((sum,inn)=>sum+(Number(inn.runs)||0),0),runsAgainst=bowlingInnings.reduce((sum,inn)=>sum+(Number(inn.runs)||0),0);
+ const wicketsLost=battingInnings.reduce((sum,inn)=>sum+(Number(inn.wickets)||0),0),wicketsTaken=bowlingInnings.reduce((sum,inn)=>sum+(Number(inn.wickets)||0),0);
+ const ballsFaced=battingInnings.reduce((sum,inn)=>sum+(Number(inn.legal)||0),0),ballsBowled=bowlingInnings.reduce((sum,inn)=>sum+(Number(inn.legal)||0),0);
+ const highestScore=battingInnings.reduce((best,inn)=>Math.max(best,Number(inn.runs)||0),0),winRate=complete.length?`${(wins/complete.length*100).toFixed(1)}%`:'—';
+ summary.innerHTML=careerMetrics([['Matches',matches.length],['Completed',complete.length],['Live',live.length],['Wins',wins],['Losses',losses],['Ties',ties],['Win rate',winRate],['Runs scored',runsFor],['Highest innings',highestScore],['Wickets lost',wicketsLost],['Overs batted',`${Math.floor(ballsFaced/6)}.${ballsFaced%6}`],['Wickets taken',wicketsTaken],['Runs conceded',runsAgainst],['Bowling economy',ballsBowled?(runsAgainst/(ballsBowled/6)).toFixed(2):'—']]);
+ const teamPlayers=playersFor(teamId);
+ const playerRows=teamPlayers.map(p=>{
+  const stats=playerCareerStats(p.id,matches),avg=stats.dismissals?(stats.runs/stats.dismissals).toFixed(2):'—',strikeRate=stats.balls?(stats.runs/stats.balls*100).toFixed(1):'—';
+  const best=stats.bestBowling?`${stats.bestBowling.wickets}/${stats.bestBowling.runs}`:'—';
+  return `<tr><td><button class="ghost career-player-link" data-career-player="${esc(p.id)}">${esc(p.name)}</button><small class="career-role">${esc(p.role||'Player')}</small></td><td>${stats.matches.length}</td><td>${stats.runs}</td><td>${stats.highestScore}</td><td>${stats.fifties}</td><td>${stats.centuries}</td><td>${avg}</td><td>${strikeRate}</td><td>${stats.wickets}</td><td>${best}</td><td>${stats.fiveWicketHauls}</td><td>${stats.hatTricks}</td></tr>`;
+ }).join('');
+ performance.innerHTML=teamPlayers.length?`<table><thead><tr><th>Player</th><th>Matches</th><th>Runs</th><th>High</th><th>50s</th><th>100s</th><th>Bat avg</th><th>SR</th><th>Wkts</th><th>Best bowl</th><th>5W</th><th>Hat-tricks</th></tr></thead><tbody>${playerRows}</tbody></table>`:'<p class="muted">No players are registered for this team.</p>';
+ bindCareerPlayerLinks();
  const rows=matches.map(m=>{
   const opponent=(m.teams||[]).find(id=>id!==teamId),score=(m.innings||[]).map(inn=>`${team(inn.batting)?.name||'Team'} ${inn.runs}/${inn.wickets} (${Math.floor((Number(inn.legal)||0)/6)}.${(Number(inn.legal)||0)%6})`).join(' · ')||'No innings recorded';
-  const own=m.innings?.find(i=>i.batting===teamId),other=m.innings?.find(i=>i.batting!==teamId);
-  const outcome=m.status==='live'?'In progress':own&&other?(own.runs===other.runs?'Tie':own.runs>other.runs?'Won':'Lost'):(m.result||'Completed');
+  const outcome=m.status==='live'?'In progress':({win:'Won',loss:'Lost',tie:'Tie'}[teamOutcome(m,teamId)]||m.result||'Completed');
   return `<tr><td>${esc(m.date||'—')}</td><td>${esc(m.title||'Match')}</td><td>${esc(team(opponent)?.name||'—')}</td><td>${esc(score)}</td><td>${esc(outcome)}</td><td>${matchActionButtons(m)}</td></tr>`;
  }).join('');
  table.innerHTML=matches.length?`<table><thead><tr><th>Date</th><th>Match</th><th>Opponent</th><th>Innings scores</th><th>Result</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:'<p class="muted">No matches recorded for this team yet.</p>';
@@ -909,20 +987,22 @@ async function restoreOfflineBackup(){
  finally{$('restoreOfflineBackup').disabled=false;$('offlineBackupFile').value=''}
 }
 function renderPlayerHistory(playerId){
- const summary=$('playerHistorySummary'),table=$('playerHistoryTable');
- if(!playerId){summary.innerHTML='';table.innerHTML='<p class="muted">Add a player to view their match history.</p>';return}
- const matches=state.matches.filter(m=>(m.teams||[]).some(id=>matchPlayers(m,id).some(p=>p.id===playerId))||(m.innings||[]).some(i=>i.batters?.[playerId]||i.bowlers?.[playerId]));
- const batting=matches.flatMap(m=>(m.innings||[]).map(i=>i.batters?.[playerId]).filter(Boolean));
- const bowling=matches.flatMap(m=>(m.innings||[]).map(i=>i.bowlers?.[playerId]).filter(Boolean));
- const runs=batting.reduce((sum,s)=>sum+(Number(s.runs)||0),0),balls=batting.reduce((sum,s)=>sum+(Number(s.balls)||0),0);
- const wickets=bowling.reduce((sum,s)=>sum+(Number(s.wickets)||0),0),conceded=bowling.reduce((sum,s)=>sum+(Number(s.runs)||0),0),legal=bowling.reduce((sum,s)=>sum+(Number(s.legal)||0),0);
- summary.innerHTML=careerMetrics([['Matches',matches.length],['Batting innings',batting.length],['Runs',runs],['Balls faced',balls],['Highest score',batting.reduce((best,s)=>Math.max(best,Number(s.runs)||0),0)],['Bowling wickets',wickets],['Runs conceded',conceded],['Overs bowled',`${Math.floor(legal/6)}.${legal%6}`]]);
+ const summary=$('playerHistorySummary'),table=$('playerHistoryTable'),heading=$('playerCareerHeading');
+ if(!playerId){heading.innerHTML='';summary.innerHTML='';table.innerHTML='<p class="muted">Add a player to view their match history.</p>';return}
+ const player=state.players.find(p=>p.id===playerId);
+ heading.innerHTML=player?`${player.photo?`<img src="${esc(player.photo)}" alt="">`:`<div class="career-team-mark">${esc((player.name||'?').slice(0,1).toUpperCase())}</div>`}<div><small>PLAYER CAREER PROFILE</small><h2>${esc(player.name)}</h2><p>${esc(player.role||'Player')} · ${esc(team(player.teamId)?.name||'No team')}</p></div>`:'';
+ const stats=playerCareerStats(playerId),avg=stats.dismissals?(stats.runs/stats.dismissals).toFixed(2):'—',strikeRate=stats.balls?(stats.runs/stats.balls*100).toFixed(1):'—';
+ const economy=stats.legal?(stats.conceded/(stats.legal/6)).toFixed(2):'—',bowlingAverage=stats.wickets?(stats.conceded/stats.wickets).toFixed(2):'—';
+ const best=stats.bestBowling?`${stats.bestBowling.wickets}/${stats.bestBowling.runs}`:'—';
+ summary.innerHTML=careerMetrics([['Matches',stats.matches.length],['Batting innings',stats.batting.length],['Runs',stats.runs],['Highest score',stats.highestScore],['50s',stats.fifties],['100s',stats.centuries],['Batting average',avg],['Strike rate',strikeRate],['Fours',stats.fours],['Sixes',stats.sixes],['Not outs',stats.batting.length-stats.dismissals],['Wickets',stats.wickets],['Best bowling',best],['5-wicket hauls',stats.fiveWicketHauls],['Hat-tricks',stats.hatTricks],['Bowling average',bowlingAverage],['Economy',economy],['Overs bowled',`${Math.floor(stats.legal/6)}.${stats.legal%6}`],['Runs conceded',stats.conceded],['Fielding dismissals',stats.fieldingDismissals]]);
+ const matches=stats.matches;
  const rows=matches.map(m=>{
   const batLines=(m.innings||[]).filter(i=>i.batters?.[playerId]).map(i=>{const s=i.batters[playerId];return `${team(i.batting)?.name||'Team'} ${s.runs} (${s.balls})${s.out?' out':' not out'}`});
   const bowlLines=(m.innings||[]).filter(i=>i.bowlers?.[playerId]).map(i=>{const s=i.bowlers[playerId];return `${team(i.bowling)?.name||'Team'} ${Math.floor((Number(s.legal)||0)/6)}.${(Number(s.legal)||0)%6} ov, ${s.runs} R, ${s.wickets} W`});
-  return `<tr><td>${esc(m.date||'—')}</td><td>${esc(m.title||'Match')}</td><td>${esc(batLines.join(' · ')||'Did not bat')}</td><td>${esc(bowlLines.join(' · ')||'Did not bowl')}</td><td>${esc(m.result||(m.status==='live'?'In progress':'Completed'))}</td><td>${matchActionButtons(m)}</td></tr>`;
+  const fielding=(m.innings||[]).reduce((sum,inn)=>sum+Object.values(inn.batters||{}).filter(s=>s.dismissalFielder===playerId).length,0);
+  return `<tr><td>${esc(m.date||'—')}</td><td>${esc(m.title||'Match')}</td><td>${esc(batLines.join(' · ')||'Did not bat')}</td><td>${esc(bowlLines.join(' · ')||'Did not bowl')}</td><td>${fielding||'—'}</td><td>${esc(m.result||(m.status==='live'?'In progress':'Completed'))}</td><td>${matchActionButtons(m)}</td></tr>`;
  }).join('');
- table.innerHTML=matches.length?`<table><thead><tr><th>Date</th><th>Match</th><th>Batting</th><th>Bowling</th><th>Result</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:'<p class="muted">No matches recorded for this player yet.</p>';
+ table.innerHTML=matches.length?`<table><thead><tr><th>Date</th><th>Match</th><th>Batting</th><th>Bowling</th><th>Fielding dismissals</th><th>Result</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:'<p class="muted">No matches recorded for this player yet.</p>';
  bindCards();
 }
 function careerMetrics(entries){return entries.map(([label,value])=>`<div><small>${esc(label)}</small><b>${esc(value)}</b></div>`).join('')}
