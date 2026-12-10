@@ -1,0 +1,11 @@
+/* CRICDAIRY local persistence: IndexedDB with localStorage fallback */
+const Store = (() => {
+ const KEY='cricdairy_data_v1'; let db;
+ const defaults=()=>({teams:[],players:[],matches:[],tournaments:[],settings:{lang:'en'}});
+ function normalize(data){if(!data||typeof data!=='object'||Array.isArray(data)||!Array.isArray(data.teams)||!Array.isArray(data.matches))throw new Error('Invalid backup data');for(const key of ['players','tournaments'])if(data[key]!==undefined&&!Array.isArray(data[key]))throw new Error('Invalid backup data');if(data.settings!==undefined&&(!data.settings||typeof data.settings!=='object'||Array.isArray(data.settings)))throw new Error('Invalid backup data');const base=defaults();return {...base,...data,players:data.players||[],tournaments:data.tournaments||[],settings:{...base.settings,...data.settings}}}
+ function scopedKey(scope){return scope==='local'?KEY:`${KEY}:${scope}`}
+ async function load(scope='local'){const key=scope==='local'?'state':`state:${scope}`;if(db){try{const v=await new Promise((res,rej)=>{const r=db.transaction('app').objectStore('app').get(key);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});if(v)return normalize(v);}catch(e){}}try{const stored=JSON.parse(localStorage.getItem(scopedKey(scope)));return stored?normalize(stored):defaults()}catch(e){return defaults()}}
+ async function init(scope='local'){try{db=await new Promise((res,rej)=>{const r=indexedDB.open('CRICDAIRY_DB',1);r.onupgradeneeded=()=>r.result.createObjectStore('app');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});}catch(e){db=null;}return load(scope);}
+ async function save(data,scope='local'){const key=scope==='local'?'state':`state:${scope}`;if(db){try{await new Promise((res,rej)=>{const tx=db.transaction('app','readwrite');tx.objectStore('app').put(data,key);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error||new Error('IndexedDB save failed'));tx.onabort=()=>rej(tx.error||new Error('IndexedDB save was aborted'))});return}catch(e){localStorage.setItem(scopedKey(scope),JSON.stringify(data));return}}localStorage.setItem(scopedKey(scope),JSON.stringify(data))}
+ return {init,load,save,defaults,normalize};
+})();
