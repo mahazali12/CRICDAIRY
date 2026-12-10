@@ -4,15 +4,16 @@ WHAT CHANGED
 - Reworked the app shell to match the supplied CRICDAIRY showcase direction.
 - Main navigation is now a fixed bottom bar: Home, Matches, Teams, Profile.
 - The hamburger/drawer menu has been removed. All key sections are accessible through the Home tiles and bottom navigation.
-- Home dashboard has tiles for Live Matches, Tournaments, Points Table, Match Results, Recent Matches, Start Match, Team & Player History and Reports & Backup.
+- Home dashboard has tiles for Live Matches, Tournaments, Points Table, Match Results, Recent Matches, Start Match and Team & Player History.
 - Team & Player History is available from Home or Teams & Players. Select a team to see its match-by-match scores and results, or a player to see career totals and batting/bowling figures for every recorded match.
 - The Profile tab and profile pictures open the current user's own profile. Cloud accounts keep profile details separate; an account without a chosen name uses its username by default. Users may change only their own name/profile photo; the CRICDAIRY brand picture is fixed to assets/app-display.jpg and has no in-app edit control.
-- Local admin/password login has been removed. Accounts sign in with username, email, or phone plus password; new accounts register a username and one verified email or phone. Phone signup requires a configured Supabase SMS provider.
+- Local admin/password login has been removed. The app opens directly in guest mode; cloud sign-in is optional. Accounts sign in with username, email, or phone plus password; new accounts register a username and one verified email or phone. Phone signup requires a configured Supabase SMS provider.
 - Existing accounts can choose a username from Settings & Help while signed in; their current email/phone login remains available.
 - Cloud accounts are private per account. New accounts can manage one team; opponent teams can be added for match scoring. Existing accounts keep their existing multi-team data.
-- An account stays signed in on a device and its downloaded data remains available offline. A new phone needs an online sign-in once, or an encrypted offline account backup imported from a signed-in device. Offline backup changes sync only after online sign-in.
+- Guest data is stored only on the current device. Sign in with the same account on each device to sync and restore account data; after reinstalling, sign in again to restore cloud data. Local browser storage can be cleared or removed on uninstall, so guest data is not guaranteed to survive.
+- Cloud sync controls are in Settings & Help. When signed in, changes sync automatically while online; use Sync now or Load latest data to manage syncing explicitly. This device keeps its saved account copy available offline.
 - Dark navy / electric cyan / emerald visual theme.
-- Existing local scoring, player/team management, match history, tournament starter, profile, backup and scorecard export features are retained.
+- Existing local scoring, player/team management, match history, tournament starter, profile and scorecard export features are retained.
 - Advanced scorer keeps striker star + green border and the Change Strike control swaps striker/non-striker selection.
 - Wicket scoring uses a dismissal dialog and incoming-batter selection; Run Out also lets you identify the dismissed batter.
 - Wide and No Ball automatically add one penalty run and let you select additional runs. On a No Ball, choose whether the completed runs came off the bat, as Byes, or as Leg Byes. Bye/Leg Bye runs are recorded as extras (not batter runs or balls faced), and the bowler is charged only the No Ball penalty; the delivery does not count as a legal over ball. For bat-hit No Balls, completed runs and a ball faced are credited to the batter. Overthrows also offer Off the bat, Bye, or Leg Bye attribution; bat runs go to the batter and bowler, while byes/leg byes are extras. Bye, Leg Bye and Overthrow have run choices from 0 to 6, including 5 for Overthrow. Commentary has been removed.
@@ -30,11 +31,11 @@ WHAT CHANGED
 - The live match announces batter half-centuries and centuries, five-wicket hauls, hat-tricks and match wins in separate animated celebrations. Celebrations queue one at a time and wait until selection dialogs close.
 - Team & Player History provides team results and batting/bowling totals, a per-team player performance table, and detailed player career profiles with match-by-match batting, bowling and fielding records. Team and player career shortcuts are available from Teams & Players.
 - Share scorecard opens image and PDF choices. The PNG includes every innings in one full-length scorecard; the PDF puts each innings on its own page and repeats the match summary. Both include the batting and bowling cards, dismissal details, overs, run rate, extras, toss and result. Image/PDF sharing uses the device share sheet when supported; otherwise save or download the file and share it from your device.
-- Scorecard sharing is available only after a match is complete. Completed-match cards in Recent Matches, Match Results, history and team/player history include a Share shortcut; Reports & Backup also lists completed matches only.
+- Scorecard sharing is available only after a match is complete. Completed-match cards in Recent Matches, Match Results, history and team/player history include a Share shortcut.
 - The installed app icon uses the CRICDAIRY display artwork in square 192x192 and 512x512 images. To replace it, replace assets/app-display.jpg, export square PNGs as assets/app-icon-192.png and assets/app-icon-512.png, increment the CACHE version in sw.js, redeploy, then remove and reinstall the installed app if the old icon remains cached. The square icon uses a centered crop so the player stays prominent; keep the important subject near the center.
 - In the second innings, reaching the target automatically completes and saves the match, then opens the Player of the Match choice.
 - Matches and ball-by-ball updates are saved locally on this device, so Match History remains available offline. If local saving fails, the app displays an error.
-- Preview a selected match scorecard as a PNG, then share it through supported device apps or save the PNG to share manually. From Reports & Backup, you can also print and choose “Save as PDF.”
+- Share a completed match scorecard as a PNG or PDF from its Share shortcut in match history.
 
 RUN
 1. Extract this ZIP.
@@ -54,9 +55,6 @@ Cloud accounts require a Supabase project. The project URL and public anon/publi
 4. Configure config.js with the Supabase project URL and public anon/publishable key.
 5. Serve the app over HTTPS (or localhost during development). Service workers and secure offline cryptography require a secure context.
 
-OFFLINE ACCOUNT TRANSFER
-On a signed-in device, open Reports & Backup, enter the current account password, and create an encrypted .cricbackup file. On the other phone, open the sign-in screen, enter the same username/email/phone and password, select the file, and open it offline. That device can score offline; sign in online later to sync. The app does not store the account password in the backup. Once opened, the account copy is stored locally on that phone until you lock it.
-
 INSTALL & USE OFFLINE
 This is an offline-first installable Progressive Web App. Serve it from
 localhost for development or from an HTTPS host for installation. Open the
@@ -64,16 +62,17 @@ site once while online so Chrome can cache the app shell, styles, scripts,
 images and install icons. In Chrome, use the Install App button when offered,
 or the browser menu > Cast, save and share > Install page as app. Scoring,
 teams and history remain usable offline. Online sign-in and cloud sync need
-internet; use an encrypted offline account backup to open an account copy on a
-new phone before it has internet. Guest records remain separate from account
-records. Load the latest cloud backup after resolving changes made on multiple
-devices.
+internet. Guest records remain separate from account records. Sign in with the
+same account on another phone or after reinstalling, then load the latest cloud
+data if needed. The app requests persistent browser storage where supported,
+but this cannot guarantee guest data will survive uninstall or browser cleanup.
 
 IMPORTANT
-Cloud account setup requires the Supabase project configuration and backend
-steps above. Biometric/passkey sign-in is not implemented; it needs separate
-WebAuthn setup. Keep a JSON backup for important match data. Scorecard images
-are generated locally and PDFs use the browser's print dialog. Printed
-scorecards contain a text-only CRICDAIRY heading and no profile/logo pictures.
+Cloud sync is optional and requires the Supabase project configuration and
+backend steps above. Without that configuration, use the app locally as a
+guest; the account controls remain unavailable. Biometric/passkey sign-in is
+not implemented; it needs separate WebAuthn setup. Scorecard images are
+generated locally and PDFs use the browser's print dialog. Printed scorecards
+contain a text-only CRICDAIRY heading and no profile/logo pictures.
 This starter does not implement complete tournament automation or every
 advanced cricket rules/statistics module.

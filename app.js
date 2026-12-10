@@ -23,6 +23,18 @@ function updateOfflineTag(){
  const online=navigator.onLine,controlled='serviceWorker'in navigator&&!!navigator.serviceWorker.controller;
  $('offlineTag').textContent=online?(controlled?'● OFFLINE READY':'◷ PREPARING OFFLINE'):'● OFFLINE MODE';
 }
+async function requestPersistentStorage(){
+ const status=$('localDataPersistence');
+ if(!navigator.storage||typeof navigator.storage.persisted!=='function'||typeof navigator.storage.persist!=='function'){
+  status.textContent='This browser cannot request persistent local storage. Guest data may be removed by browser storage cleanup.';
+  return;
+ }
+ try{
+  if(await navigator.storage.persisted()){status.textContent='This browser has granted persistent local storage for this app.';return}
+  const granted=await navigator.storage.persist();
+  status.textContent=granted?'This browser has granted persistent local storage for this app.':'The browser did not grant persistent storage. Guest data may be removed by browser cleanup or uninstall.';
+ }catch(error){status.textContent='Could not confirm local storage persistence: '+error.message}
+}
 function hideSplash(){const splash=$('splashScreen');if(!splash)return;splash.classList.add('splash-hidden');setTimeout(()=>splash.remove(),500)}
 function page(p){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));document.querySelectorAll('.nav,.bottom-nav-item').forEach(x=>x.classList.toggle('active',x.dataset.page===p));if(p==='scorer'&&currentId){state.settings.lastActiveMatchId=currentId;Store.save(state,cloudScope).catch(error=>toast(`Offline save failed: ${error.message}`))}if(p==='scorer')renderScorer();if(p==='teamplayerhistory')showCareerHistory('team')}
 function activeMatch(){return state.matches.find(m=>m.id===currentId)}
@@ -47,24 +59,22 @@ function normalizeTeamOwnership(data,singleTeam){
 }
 function defaultProfileName(){const email=cloudUser?.user?.email;return cloudUser?.account?.username||cloudUser?.user?.user_metadata?.username||email?.split('@')[0]?.trim()||'My Profile'}
 function normalizeState(data){const value=Store.normalize(data||Store.defaults());if(!value.settings.profileName||value.settings.profileName==='Admin')value.settings.profileName=defaultProfileName();if(!value.settings.profilePhoto||value.settings.profilePhoto==='./assets/admin-profile.jpg')value.settings.profilePhoto='';delete value.settings.login;delete value.settings.password;delete value.settings.displayPhoto;return value}
-function cloudStatus(message){$('cloudStatus').textContent=message||'';$('accountStatus').textContent=message||'Cloud backup is ready.'}
+function cloudStatus(message){$('cloudStatus').textContent=message||'';$('accountStatus').textContent=message||'Cloud sync is ready.'}
 function updateAccountUI(){
  const configured=Cloud.configured(),signedIn=!!cloudUser;
  $('cloudStatus').textContent=configured?(signedIn?(cloudUser.offline?'● Cloud account (offline)':'● Signed in'):'○ Not signed in'):'';
- $('accountStatus').textContent=configured?(signedIn?`Account: ${cloudUser.user.email||cloudUser.user.phone||cloudUser.account?.username||'signed in'}${cloudUser.offline?' • offline; changes stay on this device':''}`:'Sign in with the same username, email, or phone on each phone to load its cloud backup.'):'Add your Supabase project URL and public anon key to config.js to enable cloud accounts.';
- $('accountBtn').classList.remove('hidden');
- $('accountBtn').textContent=offlineBackupSession?'Sign in to sync':signedIn?'Sign out':configured?'Account':'Account setup needed';
- $('accountAction').textContent=offlineBackupSession?'Sign in to sync':signedIn?'Sign out':configured?'Sign in / create account':'Cloud setup required';
- $('accountAction').disabled=!configured&&!offlineBackupSession;
+ $('accountStatus').textContent=configured?(signedIn?`Account: ${cloudUser.user.email||cloudUser.user.phone||cloudUser.account?.username||'signed in'}${cloudUser.offline?' • offline; changes stay on this device':''}`:'Sign in with the same account on each phone to sync and restore your data.'):'Cloud sync is not configured in this app. Saved data remains on this device.';
+ $('accountBtn').classList.toggle('hidden',!configured);
+ $('accountBtn').textContent=offlineBackupSession?'Sign in to sync':signedIn?'Sign out':'Sign in to sync';
+ $('accountAction').textContent=offlineBackupSession?'Sign in to sync':signedIn?'Sign out':'Sign in / create account';
+ $('accountAction').disabled=!configured;
  $('syncNow').disabled=!configured||!signedIn||!cloudReady||!!cloudUser?.offline;
  $('loadCloud').disabled=!configured||!signedIn||!cloudReady||!!cloudUser?.offline;
- $('createOfflineBackup').disabled=!signedIn||!!cloudUser?.offline||!cloudReady;
- $('offlineAccountLock').classList.toggle('hidden',!offlineBackupSession);
  const usernamePanel=$('accountUsernamePanel'),canEditUsername=signedIn&&!cloudUser.offline&&!offlineBackupSession;
  usernamePanel.classList.toggle('hidden',!canEditUsername);
  if(canEditUsername)$('accountUsernameInput').value=cloudUser.account?.username||'';
  $('addQuickTeam').textContent=isSingleTeamAccount()&&managedTeamCount()?'＋ Add opponent':'＋ Add team';
- if(!configured&&!$('cloudAuthMsg').textContent)$('cloudAuthMsg').textContent='Online accounts are not configured yet. Add the Supabase project URL and public anon key to config.js; you can still use guest mode or open an encrypted offline backup.';
+ if(!configured&&!$('cloudAuthMsg').textContent)$('cloudAuthMsg').textContent='Optional cloud sync is not configured. You can continue using this device as a guest.';
 }
 async function init(){
  let configured=false, session=null, offlineRecord=null;
@@ -76,12 +86,10 @@ async function init(){
  cloudScope=session?.user?.id||offlineRecord?.userId||'local';
  state=normalizeState(await Store.init(cloudScope));
  $('matchDate').value=new Date().toISOString().slice(0,10);
- renderAll();setup();restoreMatchSetupDraft();updateAccountUI();
+ renderAll();setup();restoreMatchSetupDraft();updateAccountUI();requestPersistentStorage();
  document.documentElement.dir='ltr';
- if(offlineBackupSession){renderAll();updateAccountUI();cloudStatus('Encrypted offline account copy opened. Changes stay on this phone until you sign in online.');resumeCurrentMatch();hideSplash();return}
- if(configured&&!session){$('login').classList.remove('hidden');hideSplash();return}
- if(session){cloudReady=true;if(session.offline){cloudStatus('Offline: showing this account’s saved device copy. Connect and tap Sync now to refresh.');resumeCurrentMatch();hideSplash();return}try{await loadAccountData(session,false)}catch(error){cloudReady=false;renderAll();updateAccountUI();cloudStatus('Cloud backup could not be loaded: '+error.message+' This device’s saved copy is still open.');}}
- else if(configured){$('login').classList.remove('hidden')}
+ if(offlineBackupSession){renderAll();updateAccountUI();cloudStatus('Saved account data opened on this device. Sign in online to sync it.');resumeCurrentMatch();hideSplash();return}
+ if(session){cloudReady=true;if(session.offline){cloudStatus('Offline: showing this account’s saved device copy. Connect and tap Sync now to refresh.');resumeCurrentMatch();hideSplash();return}try{await loadAccountData(session,false)}catch(error){cloudReady=false;renderAll();updateAccountUI();cloudStatus('Cloud data could not be loaded: '+error.message+' This device’s saved copy is still open.');}}
  resumeCurrentMatch();hideSplash();
 }
 async function loadAccountData(user,allowLocalImport){
@@ -99,7 +107,7 @@ async function loadAccountData(user,allowLocalImport){
   const cached=normalizeState(await Store.load(cloudScope));
   const legacy=cloudScope==='local'?Store.defaults():normalizeState(await Store.load('local'));
   if(hasLocalData(cached)){nextState=cached;shouldUpload=true}
-  else if(allowLocalImport&&hasLocalData(legacy)&&confirm(account.single_team?'This account manages one team. Import this device’s data? The first existing team will be the managed team and the others will be opponent teams. Your profile stays separate.':'This cloud account has no backup yet. Import this device’s existing teams, players and matches into it? Your profile stays separate.')){nextState=legacy;nextState.settings.profileName=defaultProfileName();nextState.settings.profilePhoto='';shouldUpload=true}
+  else if(allowLocalImport&&hasLocalData(legacy)&&confirm(account.single_team?'This account manages one team. Add this device’s data to the account? The first existing team will be the managed team and the others will be opponent teams. Your profile stays separate.':'This account has no cloud data yet. Add this device’s teams, players and matches to it? Your profile stays separate.')){nextState=legacy;nextState.settings.profileName=defaultProfileName();nextState.settings.profilePhoto='';shouldUpload=true}
   cloudUpdatedAt=null;
  }
  nextState=normalizeTeamOwnership(nextState,account.single_team);
@@ -109,7 +117,7 @@ async function loadAccountData(user,allowLocalImport){
  resumeCurrentMatch();
  updateAccountUI();
  if(shouldUpload){cloudDirty=true;await syncCloudNow(true);toast('This device’s data was added to your cloud account')}
- else cloudStatus(remote?'Cloud backup loaded on this device.':'Cloud account ready; make a change or tap Sync now to create its first backup.');
+ else cloudStatus(remote?'Cloud data loaded on this device.':'Cloud account ready; make a change or tap Sync now to upload its first copy.');
 }
 function managedTeamCountFor(data){return(data.teams||[]).filter(item=>item.managed!==false).length}
 async function finishCloudSignIn(user){
@@ -134,21 +142,21 @@ async function syncCloudNow(showToast){
    const snapshot=JSON.stringify(state),timestamp=await Cloud.saveData(cloudUser,state,cloudUpdatedAt);
    cloudUpdatedAt=timestamp;cloudDirty=JSON.stringify(state)!==snapshot;
    await Store.save(state,cloudScope);
-   cloudStatus(cloudDirty?'A newer change is waiting to sync.':'Cloud backup is up to date.');
-   if(showToast)toast('Cloud backup updated');
+   cloudStatus(cloudDirty?'A newer change is waiting to sync.':'Cloud sync is up to date.');
+   if(showToast)toast('Cloud data synced');
   }else{
    const remote=await Cloud.getData(cloudUser);
    if(remote&&remote.updated_at!==cloudUpdatedAt){
     state=normalizeState(remote.payload);
     cloudUpdatedAt=remote.updated_at;currentId=null;cloudDirty=false;
     await Store.save(state,cloudScope);renderAll();
-    cloudStatus('Latest cloud backup loaded on this device.');
-   }else if(remote)cloudStatus('Cloud backup is already up to date.');
-   else{cloudUpdatedAt=await Cloud.saveData(cloudUser,state,null);cloudStatus('First cloud backup created for this account.')}
+    cloudStatus('Latest cloud data loaded on this device.');
+   }else if(remote)cloudStatus('Cloud data is already up to date.');
+   else{cloudUpdatedAt=await Cloud.saveData(cloudUser,state,null);cloudStatus('First cloud sync completed for this account.')}
    if(showToast)toast('Cloud sync checked');
   }
  }catch(error){
-  if(String(error.message).includes('CRICDAIRY_SYNC_CONFLICT'))cloudStatus('Another device updated the backup. Load cloud data before continuing to avoid overwriting it.');
+  if(String(error.message).includes('CRICDAIRY_SYNC_CONFLICT'))cloudStatus('Another device updated the data. Load the latest cloud data before continuing to avoid overwriting it.');
   else cloudStatus('Cloud sync failed: '+error.message);
   if(showToast)toast('Cloud sync failed. Your device copy is still saved.');
  }finally{
@@ -166,10 +174,10 @@ async function loadLatestCloudData(){
  try{
   const remote=await Cloud.getData(cloudUser);
   if(!remote){cloudDirty=true;await syncCloudNow(true);return}
-  if(cloudDirty&&!confirm('Replace this device’s unsynced changes with the latest cloud backup?'))return;
+  if(cloudDirty&&!confirm('Replace this device’s unsynced changes with the latest cloud data?'))return;
   state=normalizeState(remote.payload);
   cloudUpdatedAt=remote.updated_at;cloudDirty=false;currentId=null;
-  await Store.save(state,cloudScope);renderAll();cloudStatus('Latest cloud backup loaded on this device.');toast('Cloud data loaded');
+  await Store.save(state,cloudScope);renderAll();cloudStatus('Latest cloud data loaded on this device.');toast('Cloud data loaded');
  }catch(error){cloudStatus('Could not load cloud data: '+error.message);toast('Cloud data was not changed')}
 }
 async function signOutCloud(){
@@ -178,11 +186,7 @@ async function signOutCloud(){
  const user=cloudUser;
  try{await Cloud.signOut(user)}catch(error){toast('Signed out on this device; remote session could not be revoked: '+error.message)}
  cloudUser=null;cloudScope='local';cloudReady=false;cloudUpdatedAt=null;cloudDirty=false;currentId=null;undoStack=[];state=normalizeState(await Store.load('local'));
- renderAll();updateAccountUI();$('login').classList.remove('hidden');$('cloudAuthMsg').textContent='';
-}
-async function signOutOfflineBackup(){
- localStorage.removeItem(OFFLINE_BACKUP_SESSION_KEY);offlineBackupSession=false;cloudUser=null;cloudScope='local';cloudReady=false;cloudDirty=false;currentId=null;undoStack=[];
- state=normalizeState(await Store.load('local'));renderAll();updateAccountUI();$('login').classList.remove('hidden');$('cloudAuthMsg').textContent='';
+ renderAll();updateAccountUI();$('login').classList.add('hidden');$('cloudAuthMsg').textContent='';
 }
 function setup(){
  document.querySelectorAll('dialog').forEach(dialog=>dialog.addEventListener('close',()=>setTimeout(showNextCelebration,0)));
@@ -247,9 +251,6 @@ function setup(){
  $('endInnings').onclick=endInnings;$('finishMatch').onclick=finishMatch;$('backLive').onclick=()=>page('live');
  $('historySearch').oninput=renderHistory;
  $('addTournament').onclick=()=>{const n=$('tournamentName').value.trim();if(n){state.tournaments.push({id:uid(),name:n});$('tournamentName').value='';save()}};
- $('exportJson').onclick=exportJson;$('restoreJson').onchange=restoreJson;$('exportCsv').onclick=exportCsv;
- $('reportPrint').onclick=()=>{const m=state.matches.find(item=>item.id===$('reportMatch').value);if(!m||m.status!=='completed')return toast('Select a completed match first');currentId=m.id;page('scorer');setTimeout(()=>window.print(),250)};
- $('reportImage').onclick=()=>{const m=state.matches.find(item=>item.id===$('reportMatch').value);if(!m||m.status!=='completed')return toast('Select a completed match first');currentId=m.id;page('scorer');downloadScoreImage()};
  $('closeScoreImage').onclick=()=>$('scoreImageDialog').close();
  $('shareScoreImage').onclick=shareScoreImage;
  $('shareScorecard').onclick=openShareScorecardDialog;
@@ -268,7 +269,7 @@ function setup(){
  const signIn=async()=>{
   const identifier=$('accountIdentifier').value.trim(),password=$('accountPassword').value;
   if(!identifier||!password){$('cloudAuthMsg').textContent='Enter your username, email, or phone number and password.';return}
-  if(!Cloud.configured()){$('cloudAuthMsg').textContent='Cloud accounts need the Supabase project URL and public anon key in config.js. You can continue as a guest or open an encrypted offline backup.';return}
+  if(!Cloud.configured()){$('cloudAuthMsg').textContent='Cloud sync is not configured in this app. You can continue as a guest on this device.';return}
   $('cloudSignIn').disabled=true;$('cloudAuthMsg').textContent='Signing in…';
   try{await finishCloudSignIn(await Cloud.signIn(identifier,password))}
   catch(error){$('cloudAuthMsg').textContent=error.message}
@@ -304,15 +305,12 @@ function setup(){
   localStorage.removeItem(OFFLINE_BACKUP_SESSION_KEY);offlineBackupSession=false;cloudUser=null;cloudScope='local';cloudReady=false;cloudDirty=false;
   state=normalizeState(await Store.load('local'));renderAll();restoreMatchSetupDraft();updateAccountUI();$('login').classList.add('hidden');resumeCurrentMatch();toast('Using this device as a guest');
  };
- $('restoreOfflineBackup').onclick=restoreOfflineBackup;
- $('createOfflineBackup').onclick=createOfflineBackup;
- $('offlineAccountLock').onclick=signOutOfflineBackup;
  const openAccountLogin=()=>{$('login').classList.remove('hidden');setAccountMode(false);$('cloudAuthMsg').textContent='';updateAccountUI()};
  $('accountBtn').onclick=()=>cloudUser&&!offlineBackupSession?signOutCloud():openAccountLogin();
  $('accountAction').onclick=()=>cloudUser&&!offlineBackupSession?signOutCloud():openAccountLogin();
  $('syncNow').onclick=()=>syncCloudNow(true);
  $('loadCloud').onclick=loadLatestCloudData;
- $('demoBtn').onclick=demo;$('clearDemo').onclick=()=>{const message=cloudUser?'Delete ALL teams, players and matches from this account and its cloud backup? Export a backup first.':'Delete ALL local teams, players and matches? Export a backup first.';if(confirm(message)){state=Store.defaults();currentId=null;undoStack=[];save();if(cloudUser){cloudDirty=true;queueCloudSync()}toast('Local data cleared')}};
+ $('demoBtn').onclick=demo;$('clearDemo').onclick=()=>{const message=cloudUser?'Delete ALL teams, players and matches from this account and its cloud data?':'Delete ALL local teams, players and matches?';if(confirm(message)){state=Store.defaults();currentId=null;undoStack=[];save();if(cloudUser){cloudDirty=true;queueCloudSync()}toast('Local data cleared')}};
  if('serviceWorker'in navigator && location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }
 function saveProfile(){
@@ -903,7 +901,7 @@ async function shareScorecardPdf(){
   const url=URL.createObjectURL(pdf),link=document.createElement('a');link.href=url;link.download=filename;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);toast('PDF downloaded. Share it from your device.');
  }catch(error){if(error.name==='AbortError')return;toast(`Could not share scorecard PDF: ${error.message}`)}
 }
-function renderAll(){profileMarkup();fillTeamSelects();renderDashboard();renderRecentMatches();renderTeams();renderCareerHistory();renderHistory();renderLive();renderTournaments();fillReportSelect();$('backupInfo').textContent=`${state.matches.length} matches • ${state.teams.length} teams • Stored locally in this browser.`}
+function renderAll(){profileMarkup();fillTeamSelects();renderDashboard();renderRecentMatches();renderTeams();renderCareerHistory();renderHistory();renderLive();renderTournaments()}
 function renderDashboard(){$('totalMatches').textContent=state.matches.length;$('totalTeams').textContent=state.teams.length;$('totalPlayers').textContent=state.players.length;$('liveCount').textContent=state.matches.filter(m=>m.status==='live').length}
 function renderRecentMatches(){const recent=state.matches.slice(0,5);const list=$('recentMatches');list.className=recent.length?'match-list':'match-list empty';list.innerHTML=recent.map(matchCard).join('')||'No matches yet. Create your first match.';bindCards()}
 function matchCard(m){
@@ -1001,68 +999,6 @@ function renderTeamHistory(teamId){
  table.innerHTML=matches.length?`<table><thead><tr><th>Date</th><th>Match</th><th>Opponent</th><th>Innings scores</th><th>Result</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:'<p class="muted">No matches recorded for this team yet.</p>';
  bindCards();
 }
-function bytesToBase64(bytes){let binary='';bytes.forEach(byte=>{binary+=String.fromCharCode(byte)});return btoa(binary)}
-function base64ToBytes(value){return Uint8Array.from(atob(value),character=>character.charCodeAt(0))}
-async function offlineBackupKey(password,salt){
- const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);
- return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-}
-function normalizeAccountIdentifier(value){
- const text=String(value||'').trim().toLowerCase();
- return text.startsWith('+')||/^\d/.test(text)?'+'+text.replace(/\D/g,''):text;
-}
-async function createOfflineBackup(){
- const password=$('offlineBackupPassword').value;
- if(!cloudUser||cloudUser.offline||!cloudReady)return toast('Sign in online before creating an account transfer backup');
- if(password.length<8)return toast('Enter your account password to encrypt the backup');
- $('createOfflineBackup').disabled=true;
- try{
-  const snapshot=JSON.stringify(state);
-  const username=cloudUser.account?.username||cloudUser.user.user_metadata?.username||'';
-  const verifier=username||cloudUser.user.email||cloudUser.user.phone;
-  if(!verifier)throw new Error('This account has no usable sign-in identifier');
-  const verified=await Cloud.signIn(verifier,password);
-  if(verified.user.id!==cloudUser.user.id)throw new Error('The password did not authenticate this account');
-  verified.account=await Cloud.getAccount(verified);cloudUser=verified;cloudScope=verified.user.id;
-  if(JSON.stringify(state)!==snapshot)throw new Error('Account data changed while verifying the password. Please try again.');
-  const identifiers=[verified.account.username,verified.user.email,verified.user.phone].filter(Boolean);
-  if(!identifiers.length)throw new Error('This account has no usable sign-in identifiers');
-  const record={version:1,userId:verified.user.id,identifiers,account:{username:verified.account.username,singleTeam:verified.account.single_team},data:JSON.parse(snapshot)};
-  const encoder=new TextEncoder(),salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
-  const key=await offlineBackupKey(password,salt),aad=encoder.encode('CRICDAIRY-OFFLINE-ACCOUNT-V1:'+record.userId);
-  const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},key,encoder.encode(JSON.stringify(record)));
-  const envelope={format:'cricdairy-offline-account-v1',userId:record.userId,salt:bytesToBase64(salt),iv:bytesToBase64(iv),ciphertext:bytesToBase64(new Uint8Array(encrypted))};
-  download(new Blob([JSON.stringify(envelope)],{type:'application/json'}),'cricdairy-offline-account.cricbackup');
-  $('offlineBackupPassword').value='';toast('Encrypted offline account backup created');
- }catch(error){toast('Could not create offline account backup: '+error.message)}
- finally{$('createOfflineBackup').disabled=false}
-}
-async function restoreOfflineBackup(){
- const file=$('offlineBackupFile').files[0],identifier=$('accountIdentifier').value.trim(),password=$('accountPassword').value;
- if(!file||!identifier||!password){$('cloudAuthMsg').textContent='Choose the encrypted backup file and enter the account username, email, or phone plus password.';return}
- if(file.size>25*1024*1024){$('cloudAuthMsg').textContent='The encrypted backup is too large to open here.';return}
- $('restoreOfflineBackup').disabled=true;$('cloudAuthMsg').textContent='Opening encrypted account backup…';
- try{
-  const envelope=JSON.parse(await file.text());
-  if(envelope.format!=='cricdairy-offline-account-v1'||typeof envelope.userId!=='string')throw new Error('Unsupported or invalid offline backup file');
-  const key=await offlineBackupKey(password,base64ToBytes(envelope.salt));
-  const aad=new TextEncoder().encode('CRICDAIRY-OFFLINE-ACCOUNT-V1:'+envelope.userId);
-  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:base64ToBytes(envelope.iv),additionalData:aad},key,base64ToBytes(envelope.ciphertext));
-  const record=JSON.parse(new TextDecoder().decode(plain));
-  if(record.version!==1||record.userId!==envelope.userId||!Array.isArray(record.identifiers))throw new Error('Backup account information is invalid');
-  const requested=normalizeAccountIdentifier(identifier);
-  if(!record.identifiers.some(value=>normalizeAccountIdentifier(value)===requested))throw new Error('That identifier does not belong to this encrypted account backup');
-  const restored=normalizeTeamOwnership(normalizeState(Store.normalize(record.data)),record.account?.singleTeam===true);
-  const cached=normalizeState(await Store.load(record.userId));
-  if(hasLocalData(cached)&&!confirm('Replace the saved copy of this account on this phone with the imported backup?'))return;
-  cloudUser={user:{id:record.userId,email:record.identifiers.find(value=>String(value).includes('@'))||''},account:{username:record.account?.username||'',single_team:record.account?.singleTeam===true},offline:true,offlineBackup:true};
-  cloudScope=record.userId;state=restored;currentId=null;undoStack=[];cloudReady=false;cloudDirty=false;cloudUpdatedAt=null;offlineBackupSession=true;
-  await Store.save(state,cloudScope);
-  localStorage.setItem(OFFLINE_BACKUP_SESSION_KEY,JSON.stringify({userId:record.userId,email:cloudUser.user.email,username:cloudUser.account.username,singleTeam:cloudUser.account.single_team}));
-  renderAll();updateAccountUI();cloudStatus('Encrypted offline account copy opened. Changes stay on this phone until you sign in online.');$('login').classList.add('hidden');toast('Offline account copy opened');
- }catch(error){$('cloudAuthMsg').textContent='Could not open the backup. Check the identifier and password. '+error.message}
- finally{$('restoreOfflineBackup').disabled=false;$('offlineBackupFile').value=''}
-}
 function renderPlayerHistory(playerId){
  const summary=$('playerHistorySummary'),table=$('playerHistoryTable'),heading=$('playerCareerHeading');
  if(!playerId){heading.innerHTML='';summary.innerHTML='';table.innerHTML='<p class="muted">Add a player to view their match history.</p>';return}
@@ -1103,10 +1039,6 @@ function renderTournaments(){
  const body=rows.length?rows.map((r,i)=>`<tr class="${i===0?'top-team':''}"><td>${i===0?'<span class="rank-star">★</span>':'#'+(i+1)}</td><td><span class="standings-team"><span class="team-mark">${esc((team(r.id)?.name||'?').slice(0,1).toUpperCase())}</span><b>${esc(team(r.id)?.name||'Team')}</b></span></td><td>${r.played}</td><td>${r.wins}</td><td>${r.losses}</td><td><b>${r.points}</b></td><td>${r.nrr===null?'—':`${r.nrr>=0?'+':''}${r.nrr.toFixed(2)}`}</td></tr>`).join(''):'<tr><td colspan="7" class="standings-empty">Standings will appear after a completed match.</td></tr>';
  $('pointsTable').innerHTML=`<div class="standings-heading"><div><h3>🏆 Points Table</h3><p>Based on completed matches recorded on this device</p></div><span class="standings-live">● UPDATED</span></div><div class="table-wrap standings-table"><table><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>L</th><th>Pts</th><th>NRR</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
-function fillReportSelect(){const completed=state.matches.filter(m=>m.status==='completed'),select=$('reportMatch');select.innerHTML=completed.map(m=>`<option value="${m.id}">${esc(m.title)} — Completed</option>`).join('')||'<option value="">No completed matches</option>';$('reportPrint').disabled=!completed.length;$('reportImage').disabled=!completed.length}
-function exportJson(){const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});download(blob,'cricdairy-backup-'+new Date().toISOString().slice(0,10)+'.json');toast('Backup downloaded')}
-function restoreJson(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=normalizeState(normalizeTeamOwnership(Store.normalize(JSON.parse(r.result)),isSingleTeamAccount()));if(!confirm('Replace current local data with this backup?'))return;state=d;save();toast('Backup restored')}catch(err){toast('Invalid backup file: '+err.message)}};r.readAsText(f);e.target.value=''}
-function exportCsv(){const rows=[['Match','Team A','Team B','Format','Status','Innings 1','Innings 2','Result'],...state.matches.map(m=>[m.title,team(m.teams[0])?.name,team(m.teams[1])?.name,m.format,m.status,`${m.innings[0]?.runs}/${m.innings[0]?.wickets}`,`${m.innings[1]?.runs??''}/${m.innings[1]?.wickets??''}`,m.result||''])];const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n');download(new Blob(['\ufeff'+csv],{type:'text/csv'}),'cricdairy-matches.csv')}
 function download(blob,name){const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function demo(){let a=state.teams.find(t=>t.name==='Green XI'&&t.managed!==false)||state.teams.find(t=>t.managed!==false),b=state.teams.find(t=>t.name==='City Stars'&&t.id!==a?.id);if(!a){a={id:uid(),name:'Green XI',managed:true};state.teams.push(a)}if(!b){b={id:uid(),name:'City Stars',managed:!isSingleTeamAccount()};state.teams.push(b)}for(let i=1;i<=11;i++){if(!state.players.some(p=>p.teamId===a.id&&p.name===`Green Player ${i}`))state.players.push({id:uid(),name:`Green Player ${i}`,teamId:a.id,role:i>7?'Bowler':'Batter'}) ;if(!state.players.some(p=>p.teamId===b.id&&p.name===`City Player ${i}`))state.players.push({id:uid(),name:`City Player ${i}`,teamId:b.id,role:i>7?'Bowler':'Batter'})}const m={id:uid(),title:'CRICDAIRY Demo Match',format:'T10',overs:10,venue:'Demo Ground',date:new Date().toISOString().slice(0,10),teams:[a.id,b.id],toss:{winner:a.id,decision:'bat'},innings:[newInnings(a.id,b.id)],current:0,status:'live',created:Date.now()};state.matches.unshift(m);currentId=m.id;save();page('scorer');openStartingPlayersDialog();toast('Demo match ready')}
 init();

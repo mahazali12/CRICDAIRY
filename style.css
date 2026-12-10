@@ -88,7 +88,7 @@ main{max-width:1180px;padding:clamp(16px,3vw,34px) clamp(13px,3vw,32px) 118px}
 .home-tile:hover{border-color:var(--cyan);box-shadow:0 0 22px #08d9ff27,0 8px 24px #0005}
 .home-tile b{font-size:16px}.home-tile small{font-size:12px}
 .tile-icon{font-size:30px;color:var(--cyan);text-shadow:0 0 14px #10dfff82}
-.tournament-tile .tile-icon{color:var(--gold);text-shadow:0 0 14px #ffca3b69}.points-tile .tile-icon{color:#00f29a}.results-tile .tile-icon{color:#26cfff}.recent-tile .tile-icon{color:#c79bff}.start-tile .tile-icon{color:#20ef91}.start-tile{border-color:#128b69}.history-tile .tile-icon{color:#ffb86b}.reports-tile .tile-icon{color:#77b7ff}
+.tournament-tile .tile-icon{color:var(--gold);text-shadow:0 0 14px #ffca3b69}.points-tile .tile-icon{color:#00f29a}.results-tile .tile-icon{color:#26cfff}.recent-tile .tile-icon{color:#c79bff}.start-tile .tile-icon{color:#20ef91}.start-tile{border-color:#128b69}.history-tile .tile-icon{color:#ffb86b}
 .home-section-row{margin-top:27px}.home-section-row h2{font-size:21px}
 .quick-start-card{border-color:#0b9084;background:linear-gradient(100deg,#062c3a,#092541);box-shadow:inset 0 0 20px #00e5c00b}
 .quick-start-card b{font-size:15px}
@@ -142,7 +142,7 @@ th{color:#1feea9}td{border-color:#14324a}
  .table-wrap{border-color:#bbb!important}.table-wrap th{color:#111!important}
 }
 
-/* Consistent neon styling across the match, team, reports and profile screens. */
+/* Consistent neon styling across match, team and profile screens. */
 .page>.section-head{padding-bottom:14px;border-bottom:1px solid #124662}
 .page>.section-head h1{font-size:clamp(23px,3vw,31px);letter-spacing:-.4px}
 .page>.section-head h1:before{content:"";display:inline-block;width:4px;height:24px;margin-right:11px;vertical-align:-4px;border-radius:4px;background:linear-gradient(var(--cyan),var(--green));box-shadow:0 0 12px #17e9d8}
@@ -174,8 +174,8 @@ input,select{background:#041323;border-color:#17445f}
 .match-card-bottom button{flex:0 0 auto;padding:8px 11px;color:#8effe2;font-size:11px}
 #liveMatches{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
 #historyList{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
-#teams .two-col,#reports .two-col{align-items:start}
-#teams .two-col>.panel,#reports .two-col>.panel{border-color:#15516c}
+#teams .two-col,#settings .two-col{align-items:start}
+#teams .two-col>.panel,#settings .two-col>.panel{border-color:#15516c}
 #teamList,#playerList{display:grid;gap:7px;margin-top:12px}
 .player-row{min-width:0;padding:10px 11px;border:1px solid #143a53;border-radius:11px;background:linear-gradient(100deg,#081b2d,#071426)}
 .player-row>div{min-width:0}
@@ -226,16 +226,14 @@ input,select{background:#041323;border-color:#17445f}
 .standings-team .team-mark{width:24px;height:24px;flex-basis:24px;font-size:10px}
 .rank-star{color:var(--gold);text-shadow:0 0 8px #facc15}
 .standings-empty{text-align:center;color:var(--muted);padding:24px!important}
-#reports .panel{margin-bottom:15px}
-#reports .panel>button{margin:5px 6px 5px 0}
 #settings .profile-settings{padding:22px;border-color:#17718b;background:linear-gradient(140deg,#08233c,#061426 68%,#07323a);box-shadow:0 12px 32px #0004}
 #settings .profile-settings>h3{margin-bottom:19px;color:#69f8df}
 #settings .settings-avatar{border:3px solid #22f4cc;box-shadow:0 0 22px #00d9d35c}
 #settings .profile-edit-fields .actions{margin-top:8px}
 #settings .profile-edit-fields .hint{font-size:11px}
 #settings>.two-col>.panel{border-color:#164662;background:linear-gradient(145deg,#091d32,#061426)}
-.offline-import{margin:18px 0;padding:13px;border:1px solid var(--line);border-radius:11px;text-align:left}
-.offline-import small{display:block;color:var(--muted);font-size:11px;line-height:1.5;margin:6px 0}
+#settings .cloud-sync-panel{border-color:#17718b;background:linear-gradient(140deg,#08233c,#061426 68%,#07323a)}
+#settings .cloud-sync-panel .hint{font-size:11px;line-height:1.6}
 .login-card{width:min(440px,92vw);max-height:92vh;overflow:auto;text-align:left}
 .login-card h1{text-align:center}
 .login-card>.display-pic{margin:0 auto 14px}
