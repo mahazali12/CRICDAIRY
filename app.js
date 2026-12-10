@@ -207,7 +207,7 @@ function setup(){
  document.querySelectorAll('.nav,.bottom-nav-item').forEach(b=>b.onclick=()=>page(b.dataset.page));
  document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>page(b.dataset.go));
  $('teamHistoryTab').onclick=()=>showCareerHistory('team');$('playerHistoryTab').onclick=()=>showCareerHistory('player');
- $('teamHistorySelect').onchange=renderCareerHistory;$('playerHistorySelect').onchange=renderCareerHistory;
+ $('teamHistorySelect').onchange=renderCareerHistory;$('playerHistoryTeamSelect').onchange=renderCareerHistory;$('playerHistorySelect').onchange=renderCareerHistory;
  $('addTeam').onclick=()=>{if(addTeam($('newTeamName').value))toast('Team added');$('newTeamName').value=''};
  $('addQuickTeam').onclick=()=>{const managed=!isSingleTeamAccount()||managedTeamCount()===0,n=prompt(managed?'Team name':'Opponent team name');if(n){addTeam(n,managed);fillTeamSelects()}};
  $('addPlayer').onclick=async()=>{const name=$('newPlayerName').value.trim(),teamId=$('playerTeam').value;if(!name||!teamId)return toast('Enter player name and team');let photo='';const f=$('playerPhoto').files[0];if(f)photo=await new Promise(r=>{const rd=new FileReader();rd.onload=()=>r(rd.result);rd.readAsDataURL(f)});state.players.push({id:uid(),name,teamId,role:$('playerRole').value,photo,stats:{runs:0,balls:0,wickets:0,matches:0}});$('newPlayerName').value='';$('playerPhoto').value='';save();toast('Player added')};
@@ -220,6 +220,7 @@ function setup(){
  $('cancelAddMatchPlayer').onclick=()=>$('addMatchPlayerDialog').close();
  $('saveMatchPlayer').onclick=saveMatchPlayer;
  ['teamA','teamB'].forEach(id=>$(id).onchange=renderSquadPickers);
+ ['teamA','teamB'].forEach(side=>$(`${side}PlayerSearch`).oninput=()=>filterSquadPlayers(side==='teamA'?'A':'B'));
  ['teamACount','teamBCount'].forEach(id=>$(id).onchange=()=>{$(id).dataset.touched='1';renderSquadPickers();});
  document.querySelectorAll('[data-run]').forEach(b=>b.onclick=()=>deliver(+b.dataset.run,'run'));
  $('changeStrikeBtn').onclick=manualChangeStrike;
@@ -334,7 +335,27 @@ function profileMarkup(){
  if($('profileNameInput'))$('profileNameInput').value=name;
 }
 function fillTeamSelects(){const prevA=$('teamA').value,prevB=$('teamB').value;const opts=state.teams.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('');['teamA','teamB','tossWinner','playerTeam'].forEach(id=>$(id).innerHTML=opts);if(state.teams.some(t=>t.id===prevA))$('teamA').value=prevA;if(state.teams.some(t=>t.id===prevB))$('teamB').value=prevB;$('tossWinner').innerHTML='<option value="">Select toss winner</option>'+opts;renderSquadPickers()}
-function renderSquadPickers(){if(!state)return;[['A','teamA','teamAPlayers','teamACount'],['B','teamB','teamBPlayers','teamBCount']].forEach(([side,teamId,boxId,countId])=>{const tid=$(teamId).value,ps=playersFor(tid),countEl=$(countId),box=$(boxId),preserveCurrent=box.dataset.teamId===tid,previous=new Set([...box.querySelectorAll(`.squad-check-${side}:checked`)].map(input=>input.value)),draftIds=state.settings.matchDraft?.squads?.[tid]||[],draftSelected=new Set(draftIds);if(!countEl.dataset.touched)countEl.value=Math.min(11,ps.length||11);countEl.max=Math.max(1,Math.min(15,ps.length));const count=Math.max(1,Math.min(15,Number(countEl.value)||1));if(!ps.length){box.dataset.teamId=tid;box.innerHTML='<p class="hint">No players in this team yet. Add players under Teams & Players.</p>';return}box.innerHTML=ps.map((p,i)=>{const checked=preserveCurrent?previous.has(p.id):draftIds.length?draftSelected.has(p.id):i<count;return `<label class="squad-player"><input type="checkbox" class="squad-check-${side}" value="${p.id}" ${checked?'checked':''}><span>${esc(p.name)}</span><small>${esc(p.role||'Player')}</small></label>`}).join('');box.dataset.teamId=tid;});}
+function renderSquadPickers(){
+ if(!state)return;
+ [['A','teamA','teamAPlayers','teamACount'],['B','teamB','teamBPlayers','teamBCount']].forEach(([side,teamId,boxId,countId])=>{
+  const tid=$(teamId).value,ps=playersFor(tid),countEl=$(countId),box=$(boxId),preserveCurrent=box.dataset.teamId===tid,search=$(`team${side}PlayerSearch`);
+  const previous=new Set([...box.querySelectorAll(`.squad-check-${side}:checked`)].map(input=>input.value)),draftIds=state.settings.matchDraft?.squads?.[tid]||[],draftSelected=new Set(draftIds);
+  if(!preserveCurrent)search.value='';
+  if(!countEl.dataset.touched)countEl.value=Math.min(11,ps.length||11);
+  countEl.max=Math.max(1,Math.min(15,ps.length));
+  const count=Math.max(1,Math.min(15,Number(countEl.value)||1));
+  if(!ps.length){box.dataset.teamId=tid;box.innerHTML='<p class="hint">No players in this team yet. Add players under Teams & Players.</p>';return}
+  box.innerHTML=ps.map((p,index)=>{const checked=preserveCurrent?previous.has(p.id):draftIds.length?draftSelected.has(p.id):index<count;return `<label class="squad-player"><input type="checkbox" class="squad-check-${side}" value="${esc(p.id)}" ${checked?'checked':''}><span>${esc(p.name)}</span><small>${esc(p.role||'Player')}</small></label>`}).join('');
+  box.dataset.teamId=tid;filterSquadPlayers(side);
+ });
+}
+function filterSquadPlayers(side){
+ const query=$(`team${side}PlayerSearch`).value.trim().toLowerCase();
+ document.querySelectorAll(`.squad-check-${side}`).forEach(input=>{
+  const card=input.closest('.squad-player'),text=`${input.parentElement.querySelector('span')?.textContent||''} ${input.parentElement.querySelector('small')?.textContent||''}`.toLowerCase();
+  card.hidden=Boolean(query)&&!text.includes(query);
+ });
+}
 
 function savePlayingXI(){
  const a=$('teamA').value,b=$('teamB').value;if(!a||!b||a===b)return toast('Create/select two different teams');
@@ -475,8 +496,8 @@ function bowlerOverLimit(m){
 function bowlerAtLimit(m,inn,id){const limit=bowlerOverLimit(m);return limit!==null&&(Number(inn.bowlers?.[id]?.legal)||0)>=limit*6}
 function fillBowlerPick(id,m,inn,players,selected){
  const limit=bowlerOverLimit(m);
- if(limit===null)return fillPlayerPick(id,players,selected);
- $(id).innerHTML='<option value="">Select player</option>'+players.map(p=>{const legal=Number(inn.bowlers?.[p.id]?.legal)||0;return `<option value="${p.id}" ${p.id===selected?'selected':''}>${esc(p.name)} — ${Math.floor(legal/6)}.${legal%6}/${limit} overs</option>`}).join('');
+ const options=limit===null?players:players.map(p=>{const legal=Number(inn.bowlers?.[p.id]?.legal)||0;return {...p,optionLabel:`${p.name} — ${Math.floor(legal/6)}.${legal%6}/${limit} overs`}});
+ fillPlayerPick(id,options,selected);
 }
 function batter(inn,id){if(!inn.batters[id])inn.batters[id]={runs:0,balls:0,fours:0,sixes:0,out:false,dismissal:''};return inn.batters[id]}
 function bowler(inn,id){if(!inn.bowlers[id])inn.bowlers[id]={legal:0,runs:0,wickets:0,maidens:0,wides:0,noballs:0,hatTricks:0};return inn.bowlers[id]}
@@ -627,7 +648,7 @@ function openPlayerOfMatchDialog(){
  const m=activeMatch();if(!m||m.status!=='completed')return;
  const players=playerOfMatchPlayers(m);
  if(!players.length)return toast('No players are available for Player of the Match');
- fillPlayerPick('playerOfMatchSelect',players,m.playerOfMatch||'');
+ fillPlayerPick('playerOfMatchSelect',players.map(player=>({...player,optionLabel:`${player.name} — ${team(player.teamId)?.name||'Team'}`})),m.playerOfMatch||'');
  $('playerOfMatchDialog').showModal();
 }
 function savePlayerOfMatch(){
@@ -680,7 +701,22 @@ function renderScorer(){const m=activeMatch();if(!m)return;const inn=getInnings(
 function manualChangeStrike(){const m=activeMatch();if(!m||!m.striker||!m.non)return toast('Select both batsmen first');snapshot(m);[m.striker,m.non]=[m.non,m.striker];save();renderScorer();toast('Strike changed — player cards swapped')}
 function setScoringLayout(mode){state.settings.scoringLayout=mode;save();renderScorer();toast(mode==='compact'?'Compact scoring enabled':'Normal scoring enabled')}
 function matchPlayers(m,teamId){const ids=m.squads?.[teamId];return (ids?ids.map(id=>state.players.find(p=>p.id===id)):playersFor(teamId)).filter(p=>p&&p.teamId===teamId)}
-function fillPlayerPick(id,arr,selected){$(id).innerHTML='<option value="">Select player</option>'+arr.map(p=>`<option value="${p.id}" ${p.id===selected?'selected':''}>${esc(p.name)}</option>`).join('')}
+function fillPlayerPick(id,arr,selected){
+ const select=$(id),label=select.closest('label'),items=arr.map(p=>({id:p.id,name:p.name,teamName:team(p.teamId)?.name||'',role:p.role||'',optionLabel:p.optionLabel||p.name}));
+ let search=label.querySelector('.player-option-search');
+ if(!search){search=document.createElement('input');search.type='search';search.className='player-option-search';search.autocomplete='off';search.setAttribute('aria-controls',id);label.insertBefore(search,select)}
+ if(!select.dataset.searchSelectionTracking){select.addEventListener('change',()=>{select.dataset.lastPlayerSelection=select.value});select.dataset.searchSelectionTracking='1'}
+ const teams=[...new Set(items.map(item=>item.teamName).filter(Boolean))],placeholder=teams.length===1?`Search ${teams[0]} players`:'Search players';
+ search.placeholder=placeholder;search.setAttribute('aria-label',placeholder);select.setAttribute('aria-label',teams.length===1?`Player from ${teams[0]}`:'Player');search.value='';
+ const renderOptions=(query,preferred='')=>{
+  const term=query.trim().toLowerCase(),matches=term?items.filter(item=>`${item.name} ${item.teamName} ${item.role}`.toLowerCase().includes(term)):items;
+  select.innerHTML='<option value="">Select player</option>'+matches.map(item=>`<option value="${esc(item.id)}">${esc(item.optionLabel)}</option>`).join('')+(term&&!matches.length?'<option value="" disabled>No matching players</option>':'');
+  select.value=matches.some(item=>item.id===preferred)?preferred:'';
+ };
+ select.dataset.lastPlayerSelection=items.some(item=>item.id===selected)?selected:'';
+ search.oninput=()=>renderOptions(search.value,select.value||select.dataset.lastPlayerSelection||'');
+ renderOptions('',selected);
+}
 function playerName(id){return state.players.find(p=>p.id===id)?.name||'Not selected'}
 function dismissalText(stats){
  if(!stats.out)return 'not out';
@@ -889,12 +925,14 @@ function renderTeams(){
 function openTeamCareer(teamId){$('teamHistorySelect').value=teamId;page('teamplayerhistory');showCareerHistory('team');renderTeamHistory(teamId)}
 function showCareerHistory(type){const teamSelected=type==='team';$('teamHistoryPane').classList.toggle('hidden',!teamSelected);$('playerHistoryPane').classList.toggle('hidden',teamSelected);$('teamHistoryTab').classList.toggle('primary',teamSelected);$('teamHistoryTab').classList.toggle('ghost',!teamSelected);$('playerHistoryTab').classList.toggle('primary',!teamSelected);$('playerHistoryTab').classList.toggle('ghost',teamSelected);$('teamHistoryTab').setAttribute('aria-selected',String(teamSelected));$('playerHistoryTab').setAttribute('aria-selected',String(!teamSelected))}
 function renderCareerHistory(){
- const teamSelect=$('teamHistorySelect'),playerSelect=$('playerHistorySelect');
- const previousTeam=teamSelect.value,previousPlayer=playerSelect.value;
+ const teamSelect=$('teamHistorySelect'),playerTeamSelect=$('playerHistoryTeamSelect'),playerSelect=$('playerHistorySelect');
+ const previousTeam=teamSelect.value,previousPlayerTeam=playerTeamSelect.value,previousPlayer=playerSelect.value;
  teamSelect.innerHTML='<option value="">Select a team</option>'+state.teams.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
- playerSelect.innerHTML='<option value="">Select a player</option>'+state.players.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} — ${esc(team(p.teamId)?.name||'No team')}</option>`).join('');
+ playerTeamSelect.innerHTML='<option value="">Select a team</option>'+state.teams.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
  teamSelect.value=state.teams.some(t=>t.id===previousTeam)?previousTeam:state.teams[0]?.id||'';
- playerSelect.value=state.players.some(p=>p.id===previousPlayer)?previousPlayer:state.players[0]?.id||'';
+ playerTeamSelect.value=state.teams.some(t=>t.id===previousPlayerTeam)?previousPlayerTeam:state.teams[0]?.id||'';
+ const playerOptions=playersFor(playerTeamSelect.value).map(p=>({...p,optionLabel:`${p.name} — ${team(p.teamId)?.name||'Team'}`})),selectedPlayer=playerOptions.some(p=>p.id===previousPlayer)?previousPlayer:playerOptions[0]?.id||'';
+ fillPlayerPick('playerHistorySelect',playerOptions,selectedPlayer);
  renderTeamHistory(teamSelect.value);renderPlayerHistory(playerSelect.value);
 }
 function playerCareerStats(playerId,matchSet=state.matches){
@@ -925,6 +963,9 @@ function bindCareerPlayerLinks(){
  document.querySelectorAll('[data-career-player]').forEach(button=>button.onclick=()=>openPlayerCareer(button.dataset.careerPlayer));
 }
 function openPlayerCareer(playerId){
+ const selectedPlayer=state.players.find(player=>player.id===playerId);
+ if(selectedPlayer)$('playerHistoryTeamSelect').value=selectedPlayer.teamId;
+ renderCareerHistory();
  $('playerHistorySelect').value=playerId;
  page('teamplayerhistory');
  showCareerHistory('player');
