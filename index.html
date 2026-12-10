@@ -29,10 +29,10 @@
 <section id="newmatch" class="page">
 <div class="section-head"><div><p class="eyebrow">MATCH SETUP</p><h1>Create a match</h1></div></div>
 <div class="panel form-grid">
-<label>Match title<input id="matchTitle" placeholder="e.g. Sunday Friendly"></label>
+<label>Match title (optional)<input id="matchTitle" placeholder="Optional — defaults to Team A vs Team B"></label>
 <label>Format<select id="matchFormat"><option>T5</option><option>T10</option><option>T15</option><option selected>T20</option><option>T25</option><option>T30</option><option>ODI 50 Overs</option><option>Test Match</option><option>Custom</option></select></label>
 <label>Overs per innings<input id="matchOvers" type="number" min="1" max="100" value="20"></label>
-<label>Venue<input id="matchVenue" placeholder="Ground / venue"></label>
+<label>Venue (optional)<input id="matchVenue" placeholder="Leave blank if not set"></label>
 <label>Team A<select id="teamA"></select></label><label>Team B<select id="teamB"></select></label>
 <div class="wide panel squad-picker"><div class="squad-head"><div><h3>Team A Playing Players</h3><p class="hint">Select the players who will play in this match.</p></div><label class="count-label">Players in Team A<input id="teamACount" type="number" min="1" max="15" value="11"></label></div><div id="teamAPlayers" class="squad-list"></div></div>
 <div class="wide panel squad-picker"><div class="squad-head"><div><h3>Team B Playing Players</h3><p class="hint">Select the players who will play in this match.</p></div><label class="count-label">Players in Team B<input id="teamBCount" type="number" min="1" max="15" value="11"></label></div><div id="teamBPlayers" class="squad-list"></div></div>
