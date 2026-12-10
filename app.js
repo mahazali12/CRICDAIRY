@@ -651,7 +651,7 @@ function sinceLastBoundary(inn){
  const since=balls.slice(lastBoundary+1);
  const runs=since.reduce((sum,ball)=>sum+(Number(ball.total)||0),0);
  const legalBalls=since.filter(ball=>ball.legal).length;
- return `${runs} runs · ${legalBalls} balls`;
+ return `${legalBalls} balls`;
 }
 function openShareScorecardDialog(){
  if(activeMatch()?.status!=='completed')return toast('Scorecards can be shared after the match is complete');
