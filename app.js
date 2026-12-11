@@ -21,7 +21,7 @@ function readOfflineBackupSession(){try{return JSON.parse(localStorage.getItem(O
 function save(){Store.save(state,cloudScope).catch(error=>toast(`Offline save failed: ${error.message}`));renderAll();if(cloudUser&&cloudReady){cloudDirty=true;queueCloudSync()}}
 function updateOfflineTag(){
  const online=navigator.onLine,controlled='serviceWorker'in navigator&&!!navigator.serviceWorker.controller;
- $('offlineTag').textContent=online?(controlled?'● OFFLINE READY':'◷ PREPARING OFFLINE'):'● OFFLINE MODE';
+ if($('offlineTag'))$('offlineTag').textContent=online?(controlled?'● OFFLINE READY':'◷ PREPARING OFFLINE'):'● OFFLINE MODE';
 }
 async function requestPersistentStorage(){
  const status=$('localDataPersistence');
@@ -37,7 +37,7 @@ async function requestPersistentStorage(){
  }catch(error){status.textContent='Could not confirm local storage persistence: '+error.message}
 }
 function hideSplash(){const splash=$('splashScreen');if(!splash)return;splash.classList.add('splash-hidden');setTimeout(()=>splash.remove(),500)}
-function page(p){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));document.querySelectorAll('.nav,.bottom-nav-item').forEach(x=>x.classList.toggle('active',x.dataset.page===p));closeDrawer();if(p==='scorer'&&currentId){state.settings.lastActiveMatchId=currentId;Store.save(state,cloudScope).catch(error=>toast(`Offline save failed: ${error.message}`));requestScreenLock()}if(p==='scorer')renderScorer();if(p==='teamplayerhistory')showCareerHistory('team')}
+function page(p){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));document.querySelectorAll('.nav,.bottom-nav-item').forEach(x=>x.classList.toggle('active',x.dataset.page===p));if(p==='scorer'&&currentId){state.settings.lastActiveMatchId=currentId;Store.save(state,cloudScope).catch(error=>toast(`Offline save failed: ${error.message}`));requestScreenLock()}if(p==='scorer')renderScorer();if(p==='teamplayerhistory')showCareerHistory('team')}
 function activeMatch(){return state.matches.find(m=>m.id===currentId)}
 function matchFormatLabel(m){const format=m.format||'Match';return m.overs&&!/overs/i.test(format)?`${format} · ${m.overs} overs`:format}
 function resumeCurrentMatch(){
@@ -61,16 +61,11 @@ function normalizeTeamOwnership(data,singleTeam){
 }
 function defaultProfileName(){const email=cloudUser?.user?.email;return cloudUser?.account?.username||cloudUser?.user?.user_metadata?.username||email?.split('@')[0]?.trim()||'My Profile'}
 function normalizeState(data){const value=Store.normalize(data||Store.defaults());if(!value.settings.profileName||value.settings.profileName==='Admin')value.settings.profileName=defaultProfileName();if(!value.settings.profilePhoto||value.settings.profilePhoto==='./assets/admin-profile.jpg')value.settings.profilePhoto='';delete value.settings.login;delete value.settings.password;delete value.settings.displayPhoto;return value}
-function cloudStatus(message){$('cloudStatus').textContent=message||'';$('accountStatus').textContent=message||'Cloud sync is ready.'}
-function closeDrawer(){
- document.body.classList.remove('drawer-open');
- const toggle=$('menuToggle');
- if(toggle){toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','Open menu')}
-}
+function cloudStatus(message){if($('cloudStatus'))$('cloudStatus').textContent=message||'';if($('accountStatus'))$('accountStatus').textContent=message||'Cloud sync is ready.'}
 function updateAccountUI(){
- $('cloudStatus').textContent=localProfile?`● ${localProfile.displayName||localProfile.username}`:'○ Guest';
+ if($('cloudStatus'))$('cloudStatus').textContent=localProfile?`● ${localProfile.displayName||localProfile.username}`:'○ Guest';
  if($('accountStatus'))$('accountStatus').textContent=localProfile?`Signed in locally as ${localProfile.username}`:'Guest mode — complete offline use';
- if($('accountBtn')){ $('accountBtn').classList.remove('hidden');$('accountBtn').textContent=localProfile?'Switch / log out':'Local account'; }
+ if($('accountBtn')){ $('accountBtn').classList.toggle('hidden',!!localProfile);$('accountBtn').textContent='Local account'; }
  if($('accountAction'))$('accountAction').textContent=localProfile?'Log out':'Choose local profile';
  $('addQuickTeam').textContent='＋ Add team';
 }
@@ -79,7 +74,8 @@ async function init(){
  try{session=await LocalAuth.restoreSession()}catch(error){toast('Local profile could not be restored: '+error.message)}
  localProfile=session;
  cloudScope=session?.id||'local';
- state=normalizeState(await Store.init(cloudScope));
+ try{state=normalizeState(await Store.init(cloudScope))}
+ catch(error){toast('Local storage could not be opened: '+error.message);state=Store.defaults()}
  $('matchDate').value=new Date().toISOString().slice(0,10);
  renderAll();setup();restoreMatchSetupDraft();updateAccountUI();requestPersistentStorage();updateProfileList();loadSettingsControls();updateStorageInfo();
  document.documentElement.dir='ltr';
@@ -242,7 +238,6 @@ function setupBackupAndSettings(){
  };
  $('saveSettings').onclick=async()=>{
   state.settings.appearance=$('appearanceSetting').value;
-  state.settings.defaultFormat=$('defaultFormatSetting').value;
   state.settings.scoringLayout=$('scoringLayoutSetting').value;
   state.settings.commentaryLang=$('commentaryLangSetting').value;
   state.settings.commentary=$('commentarySetting').value==='on';
@@ -258,7 +253,6 @@ function setupBackupAndSettings(){
 function loadSettingsControls(){
  const s=state?.settings||{};
  if($('appearanceSetting'))$('appearanceSetting').value=s.appearance||'dark-futuristic';
- if($('defaultFormatSetting'))$('defaultFormatSetting').value=s.defaultFormat||'T20';
  if($('scoringLayoutSetting'))$('scoringLayoutSetting').value=s.scoringLayout||'normal';
  if($('commentaryLangSetting'))$('commentaryLangSetting').value=s.commentaryLang||'ur';
  if($('commentarySetting'))$('commentarySetting').value=s.commentary===false?'off':'on';
@@ -279,10 +273,11 @@ async function requestScreenLock(){
  try{screenWakeLock=await navigator.wakeLock.request('screen')}catch(error){toast('Screen lock could not be enabled')}
 }
 function setupLocalAuth(){
- $('accountModeToggle').onclick=()=>openLocalAuth('create');
- $('cancelCreateAccount').onclick=()=>openLocalAuth('login');
- $('forgotPassword').onclick=()=>openLocalAuth('forgot');
- $('cancelForgotPassword').onclick=()=>openLocalAuth('login');
+ if($('addAnotherAccount'))$('addAnotherAccount').onclick=()=>openLocalAuth('create');
+ if($('accountModeToggle'))$('accountModeToggle').onclick=()=>openLocalAuth('create');
+ if($('cancelCreateAccount'))$('cancelCreateAccount').onclick=()=>openLocalAuth('login');
+ if($('forgotPassword'))$('forgotPassword').onclick=()=>openLocalAuth('forgot');
+ if($('cancelForgotPassword'))$('cancelForgotPassword').onclick=()=>openLocalAuth('login');
  $('cloudSignIn').onclick=async()=>{
   const username=$('accountIdentifier').value.trim(),password=$('accountPassword').value;
   if(!username||!password){$('cloudAuthMsg').textContent='Enter username and password.';return}
@@ -296,7 +291,7 @@ function setupLocalAuth(){
   }catch(error){$('cloudAuthMsg').textContent=error.message}
   finally{$('cloudSignIn').disabled=false}
  };
- $('accountPassword').onkeydown=e=>{if(e.key==='Enter')$('cloudSignIn').click()};
+ if($('accountPassword'))$('accountPassword').onkeydown=e=>{if(e.key==='Enter')$('cloudSignIn').click()};
  $('cloudSignUp').onclick=async()=>{
   const displayName=$('accountUsername').value.trim(),username=$('localCreateUsername').value.trim(),password=$('localCreatePassword').value,recovery=$('localRecoveryAnswer').value;
   $('cloudSignUp').disabled=true;$('cloudAuthMsg').textContent='Creating local profile…';
@@ -319,45 +314,37 @@ function setupLocalAuth(){
   state=normalizeState(await Store.load('local'));await Store.save(state,'local');
   renderAll();restoreMatchSetupDraft();updateAccountUI();$('login').classList.add('hidden');resumeCurrentMatch();toast('Using this device as Guest');
  };
- $('accountBtn').onclick=()=>openLocalAuth('login');
- $('accountAction').onclick=async()=>{
+  if($('accountBtn'))$('accountBtn').onclick=()=>openLocalAuth('login');
+  if($('accountAction'))$('accountAction').onclick=async()=>{
   await LocalAuth.logout();localProfile=null;cloudScope='local';
   state=normalizeState(await Store.load('local'));renderAll();updateAccountUI();openLocalAuth('login');
  };
- $('switchProfile').onclick=()=>openLocalAuth('login');
+  if($('switchProfile'))$('switchProfile').onclick=()=>openLocalAuth('login');
  setupBackupAndSettings();
 }
 function setup(){
  document.querySelectorAll('dialog').forEach(dialog=>dialog.addEventListener('close',()=>setTimeout(showNextCelebration,0)));
- $('menuToggle').onclick=()=>{
-  const open=!document.body.classList.contains('drawer-open');
-  document.body.classList.toggle('drawer-open',open);
-  $('menuToggle').setAttribute('aria-expanded',open?'true':'false');
-  $('menuToggle').setAttribute('aria-label',open?'Close menu':'Open menu');
- };
- $('drawerScrim').onclick=closeDrawer;
- document.addEventListener('keydown',event=>{if(event.key==='Escape')closeDrawer()});
- $('pauseMatch').onclick=()=>{
+ if($('pauseMatch'))$('pauseMatch').onclick=()=>{
   const m=activeMatch();if(!m||m.status!=='live')return;
   m.status='paused';m.pausedAt=Date.now();save();page('live');toast('Match paused and saved');
  };
- $('abandonMatch').onclick=()=>{
+ if($('abandonMatch'))$('abandonMatch').onclick=()=>{
   const m=activeMatch();if(!m||m.status==='completed')return;if(!confirm('Abandon this match? You can keep it in history and cannot normally resume scoring.'))return;
   m.status='abandoned';m.abandonedAt=Date.now();save();page('history');toast('Match abandoned and saved');
  };
  setupLocalAuth();
  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;$('installApp').classList.remove('hidden')});
  window.addEventListener('appinstalled',()=>{$('installApp').classList.add('hidden');installPrompt=null;toast('CRICDAIRY installed')});
- $('installApp').onclick=async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$('installApp').classList.add('hidden')};
+ if($('installApp'))$('installApp').onclick=async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$('installApp').classList.add('hidden')};
  window.addEventListener('online',()=>{updateOfflineTag();if(cloudUser?.offlineBackup){updateAccountUI();cloudStatus('Internet restored. Sign in to your cloud account to sync this offline copy.')}else if(cloudUser){cloudUser.offline=false;updateAccountUI();cloudStatus('Internet restored. Syncing pending account changes…');if(cloudDirty)queueCloudSync();else syncCloudNow(false)}});
  window.addEventListener('offline',()=>{updateOfflineTag();if(cloudUser){cloudUser.offline=true;updateAccountUI();cloudStatus('Offline: changes are saved on this device. Reconnect and tap Sync now.')}});
  if('serviceWorker'in navigator)navigator.serviceWorker.addEventListener('controllerchange',updateOfflineTag);
  updateOfflineTag();
- $('saveProfile').onclick=saveProfile;
- $('removeProfilePhoto').onclick=()=>{state.settings.profilePhoto='';$('profilePhotoInput').value='';save();toast('Profile picture removed')};
+ if($('saveProfile'))$('saveProfile').onclick=saveProfile;
+ if($('removeProfilePhoto'))$('removeProfilePhoto').onclick=()=>{state.settings.profilePhoto='';$('profilePhotoInput').value='';save();toast('Profile picture removed')};
  document.querySelectorAll('.nav,.bottom-nav-item').forEach(b=>b.onclick=()=>page(b.dataset.page));
  document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>page(b.dataset.go));
- $('teamHistoryTab').onclick=()=>showCareerHistory('team');$('playerHistoryTab').onclick=()=>showCareerHistory('player');
+ if($('teamHistoryTab'))$('teamHistoryTab').onclick=()=>showCareerHistory('team');if($('playerHistoryTab'))$('playerHistoryTab').onclick=()=>showCareerHistory('player');
  $('teamHistorySelect').onchange=renderCareerHistory;$('playerHistoryTeamSelect').onchange=renderCareerHistory;$('playerHistorySelect').onchange=renderCareerHistory;
  $('addTeam').onclick=()=>{if(addTeam($('newTeamName').value))toast('Team added');$('newTeamName').value=''};
  $('addQuickTeam').onclick=()=>{const managed=!isSingleTeamAccount()||managedTeamCount()===0,n=prompt(managed?'Team name':'Opponent team name');if(n){addTeam(n,managed);fillTeamSelects()}};
@@ -395,20 +382,38 @@ function setup(){
  $('undoBtn').onclick=undo;
  $('startStriker').onchange=()=>{if($('startStriker').value===$('startNon').value)$('startNon').value=''};
  $('startNon').onchange=()=>{if($('startNon').value===$('startStriker').value)$('startNon').value=''};
- $('endInnings').onclick=endInnings;$('finishMatch').onclick=finishMatch;$('backLive').onclick=()=>page('live');
+ $('endInnings').onclick=endInnings;$('finishMatch').onclick=finishMatch;if($('backLive'))$('backLive').onclick=()=>page('live');
  $('historySearch').oninput=renderHistory;
- $('addTournament').onclick=()=>{const n=$('tournamentName').value.trim();if(n){state.tournaments.push({id:uid(),name:n});$('tournamentName').value='';save()}};
+ if($('addTournament'))$('addTournament').onclick=createTournament;
+ if($('addManualCommentary'))$('addManualCommentary').onclick=addManualCommentary;
+ if($('followOnSecondInnings'))$('followOnSecondInnings').onclick=()=>startSecondInnings(true);
  $('closeScoreImage').onclick=()=>$('scoreImageDialog').close();
  $('shareScoreImage').onclick=shareScoreImage;
  $('shareScorecard').onclick=openShareScorecardDialog;
  $('shareScoreImageOption').onclick=()=>{$('shareScorecardDialog').close();downloadScoreImage()};
  $('shareScorePdfOption').onclick=()=>{$('shareScorecardDialog').close();shareScorecardPdf()};
  $('closeShareScorecard').onclick=()=>$('shareScorecardDialog').close();
+ if($('openMatchSettings'))$('openMatchSettings').onclick=()=>{
+  $('matchScoringLayout').value=state.settings.scoringLayout||'normal';
+  $('matchCommentarySetting').value=state.settings.commentary===false?'off':'on';
+  $('matchCommentaryLang').value=state.settings.commentaryLang||'ur';
+  $('matchScreenLock').value=state.settings.screenLock===true?'on':'off';
+  $('matchSettingsDialog').showModal();
+ };
+ if($('closeMatchSettings'))$('closeMatchSettings').onclick=()=>$('matchSettingsDialog').close();
+ if($('saveMatchSettings'))$('saveMatchSettings').onclick=()=>{
+  state.settings.scoringLayout=$('matchScoringLayout').value;
+  state.settings.commentary=$('matchCommentarySetting').value==='on';
+  state.settings.commentaryLang=$('matchCommentaryLang').value;
+  state.settings.screenLock=$('matchScreenLock').value==='on';
+  save();renderScorer();$('matchSettingsDialog').close();
+  toast('Match settings saved');
+ };
  $('viewFirstInnings').onclick=openFirstInningsDialog;
  $('closeFirstInnings').onclick=()=>$('firstInningsDialog').close();
  $('scoreImageDialog').addEventListener('close',()=>{if(scoreImageUrl)URL.revokeObjectURL(scoreImageUrl);scoreImageBlob=null;scoreImageUrl=null;$('scoreImagePreview').removeAttribute('src');$('saveScoreImage').removeAttribute('href')});
  setupLocalAuth();
- $('demoBtn').onclick=demo;$('clearDemo').onclick=()=>{const message=cloudUser?'Delete ALL teams, players and matches from this account and its cloud data?':'Delete ALL local teams, players and matches?';if(confirm(message)){state=Store.defaults();currentId=null;undoStack=[];save();if(cloudUser){cloudDirty=true;queueCloudSync()}toast('Local data cleared')}};
+ if($('demoBtn'))$('demoBtn').onclick=demo;if($('clearDemo'))$('clearDemo').onclick=()=>{const message=cloudUser?'Delete ALL teams, players and matches from this account and its cloud data?':'Delete ALL local teams, players and matches?';if(confirm(message)){state=Store.defaults();currentId=null;undoStack=[];save();if(cloudUser){cloudDirty=true;queueCloudSync()}toast('Local data cleared')}};
  if('serviceWorker'in navigator && location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }
 function saveProfile(){
@@ -489,6 +494,7 @@ function restoreMatchSetupDraft(){
 function startMatch(){
  const draft=state.settings.matchDraft,winner=$('tossWinner').value;
  if(!draft)return toast('Save both playing XIs before recording the toss');
+ if(state.matches.some(match=>match.status==='live'||match.status==='paused'))return toast('Finish, abandon or pause the current match? Only one active match is allowed.');
  if(!draft.teams.includes(winner))return toast('Select which team won the toss');
  const decision=$('tossDecision').value,batFirst=decision==='bat'?winner:draft.teams.find(id=>id!==winner);
  const m={...draft,id:uid(),toss:{winner,decision},innings:[newInnings(batFirst,batFirst===draft.teams[0]?draft.teams[1]:draft.teams[0])],current:0,status:'live',created:Date.now(),superOver:false};
@@ -509,7 +515,7 @@ function confirmStartingPlayers(){
  if(striker===non)return toast('Choose two different batters');
  if(!matchPlayers(m,getInnings(m).batting).some(p=>p.id===striker)||!matchPlayers(m,getInnings(m).batting).some(p=>p.id===non)||!matchPlayers(m,getInnings(m).bowling).some(p=>p.id===bowlerId))return toast('Select players from the batting and bowling teams');
  if(bowlerAtLimit(m,getInnings(m),bowlerId))return toast(`${playerName(bowlerId)} has reached the ${bowlerOverLimit(m)}-over limit`);
- m.striker=striker;m.non=non;m.bowler=bowlerId;save();renderScorer();$('startingPlayersDialog').close();toast('Match started');
+ m.striker=striker;m.non=non;m.bowler=bowlerId;m.strikerCardSlotA=striker;m.nonCardSlotB=non;save();renderScorer();$('startingPlayersDialog').close();toast('Match started');
 }
 function openNextPendingSelection(){
  const m=activeMatch(),slot=m?.pendingSelections?.[0];
@@ -577,6 +583,11 @@ function confirmPlayerChange(){
  if(slot==='bowler'&&m.pendingSelections?.[0]==='bowler'&&id===m.pendingPreviousBowler)return toast('Choose a different bowler for the new over');
  if(slot==='bowler'&&bowlerAtLimit(m,inn,id))return toast(`${playerName(id)} has reached the ${bowlerOverLimit(m)}-over limit`);
  m[slot]=id;
+ if(slot==='striker'){
+  m.strikerCardSlotA=m.striker;
+ }else if(slot==='non'){
+  m.nonCardSlotB=m.non;
+ }
  if(m.pendingSelections?.[0]===slot){m.pendingSelections.shift();if(!m.pendingSelections.length){delete m.pendingSelections;delete m.pendingPreviousBowler}}
  save();renderScorer();$('playerChangeDialog').close();toast(`${slot==='bowler'?'Bowler':slot==='striker'?'Batter': 'Batter'} selected`);
  if(m.pendingSelections?.length)openNextPendingSelection();
@@ -622,12 +633,16 @@ function addBall(runs,type='run',extraRuns=0,legal=true,offBat=false,noBallExtra
  inn.runs+=total;inn.partnership+=total;
  inn.wicketStreak=0;inn.wicketStreakBowler='';
  if(noBallByes)bw.runs++;
- else if(type==='overthrow'&&!offBat){}
+ else if(type==='noball')bw.runs++;
+ else if(type==='overthrow'){
+  if(offBat)bw.runs+=extraRuns;
+ }else if(type==='run'||type==='wide')bw.runs+=total;
  else if(!['bye','legbye','penalty'].includes(type))bw.runs+=total;
  if(legal){inn.legal++;bw.legal++}
  if(legal||(type==='noball'&&offBat))inn.partnershipBalls++;
  const extraRunType=noBallByes?noBallExtraType:overthrowByes?overthrowRunType:'';
  const ball={runs:batRuns,total,type,legal,over:Math.floor((inn.legal-(legal?1:0))/6),text:ballText(runs,type,total,extraRuns,extraRunType)};if(noBallByes)ball.noBallExtraType=noBallExtraType;if(overthrowByes)ball.overthrowRunType=overthrowRunType;inn.balls.push(ball);
+ addCommentary(`${playerName(m.striker)}: ${ball.text}; score ${inn.runs}/${inn.wickets}`);
  const strikeRuns=type==='run'?runs:extraRuns;
  if(type!=='penalty'&&strikeRuns%2===1)[m.striker,m.non]=[m.non,m.striker];
  if(legal&&inn.legal%6===0)[m.striker,m.non]=[m.non,m.striker];
@@ -694,12 +709,25 @@ function wicket(kind,outId,_nextBatter=null,fielderId=null){
  if(!m.striker||!m.non||!m.bowler)return toast('Select both batters and a bowler first');
  if(bowlerAtLimit(m,inn,m.bowler))return toast(`${playerName(m.bowler)} has reached the ${bowlerOverLimit(m)}-over limit`);
  if(outId!==m.striker&&outId!==m.non)return toast('Select a batter currently at the crease');
+ const retiredHurt=kind==='Retired Hurt';
+ const timedOut=kind==='Timed Out';
+ if(retiredHurt){
+   snapshot(m);
+   const retired=batter(inn,outId);
+   retired.out=false;retired.dismissal='Retired Hurt';
+   const outSlot=outId===m.striker?'striker':'non';
+   m[outSlot]=null;
+   m.pendingSelections=m.pendingSelections||[];m.pendingSelections.push(outSlot);
+   save();renderScorer();toast('Batter retired hurt; wicket not counted');
+   if(m.pendingSelections?.length)openNextPendingSelection();
+   return;
+ }
  const needsIncoming=inn.wickets<9;
  const candidates=matchPlayers(m,inn.batting).filter(p=>p.id!==m.striker&&p.id!==m.non&&!inn.batters[p.id]);
  if(needsIncoming&&!candidates.length)return toast('No eligible batter is available; add a player to the batting team before recording this wicket.');
  snapshot(m);
  const outSlot=outId===m.striker?'striker':'non';
- const b=batter(inn,outId),bw=bowler(inn,m.bowler),bowlerCredited=!['Run Out','Retired Out','Obstructing the Field'].includes(kind);b.out=true;b.dismissal=kind;b.dismissalFielder=fielderId||'';b.dismissalBowler=bowlerCredited?m.bowler:'';b.balls++;
+ const b=batter(inn,outId),bw=bowler(inn,m.bowler),bowlerCredited=!['Run Out','Retired Out','Timed Out','Retired Hurt','Obstructing the Field'].includes(kind);b.out=true;b.dismissal=kind;b.dismissalFielder=fielderId||'';b.dismissalBowler=bowlerCredited?m.bowler:'';b.balls++;
  inn.wickets++;inn.partnership=0;inn.partnershipBalls=0;
  if(bowlerCredited){
   bw.wickets++;
@@ -709,6 +737,7 @@ function wicket(kind,outId,_nextBatter=null,fielderId=null){
   if(bw.wickets===5)queueCelebration('fiveWicket','FIVE-WICKET HAUL!',`${playerName(m.bowler)} has taken 5 wickets`,'🎯');
  }else{inn.wicketStreak=0;inn.wicketStreakBowler=''}
  inn.balls.push({runs:0,total:0,type:'wicket',legal:true,text:'W'});inn.legal++;bw.legal++;
+ addCommentary(`${playerName(outId)}: ${dismissalText(b)}. Wicket ${inn.wickets}.`);
  if(outSlot==='striker')m.striker=null;else m.non=null;
  if(inn.wickets>=10)endInnings(false);
  else{
@@ -728,9 +757,14 @@ function endInnings(ask=true){
  save();renderScorer();
  if(completed)openPlayerOfMatchDialog();
 }
-function startSecondInnings(){
+function startSecondInnings(followOn=false){
  const m=activeMatch();if(!m||m.status!=='live'||!m.inningsBreak||m.current!==0)return toast('The first innings is not ready to close');
  const first=getInnings(m);m.innings.push(newInnings(first.bowling,first.batting));m.current=1;m.inningsBreak=false;m.striker=null;m.non=null;m.bowler=null;
+ if(followOn){
+  m.innings[1]=newInnings(first.batting,first.bowling);
+  m.followOn=true;
+ }
+  delete m.strikerCardSlotA;delete m.nonCardSlotB;
  save();renderScorer();openStartingPlayersDialog();
 }
 function matchResult(m){const a=m.innings[0]?.runs||0,b=m.innings[1]?.runs||0;if(a===b)return 'Match tied';return b>a?`${team(m.innings[1].batting)?.name||'Team'} won`:`${team(m.innings[0].batting)?.name||'Team'} won`}
@@ -776,10 +810,14 @@ function renderScorer(){const m=activeMatch();if(!m)return;const inn=getInnings(
  const bs=inn.batters[m.striker]||{runs:0,balls:0,fours:0,sixes:0},ns=inn.batters[m.non]||{runs:0,balls:0,fours:0,sixes:0},bo=inn.bowlers[m.bowler]||{runs:0,wickets:0,legal:0,maidens:0};
  const batterCard=(id,stats,isStrike)=>{
   const pl=state.players.find(p=>p.id===id),photo=pl?.photo||'',slot=isStrike?'striker':'non',role=isStrike?'striker':'non-striker',sr=stats.balls?(stats.runs/stats.balls*100).toFixed(1):'0.0';
-  return `<article class="batter-card ${isStrike?'is-striker':''}" data-player-slot="${slot}" role="button" tabindex="0" aria-label="Change ${role}"><div class="player-photo-wrap">${photo?`<img class="live-player-photo" src="${photo}" alt="">`:`<div class="live-player-photo photo-placeholder">${esc((pl?.name||'?').slice(0,1).toUpperCase())}</div>`}${isStrike?'<span class="strike-star">★</span>':''}</div><div class="batter-details"><small>${isStrike?'STRIKER':'NON-STRIKER'}</small><b>${esc(pl?.name||'Select batsman')}</b><strong>${stats.runs} <small>(${stats.balls})</small></strong><span>${stats.fours||0}×4 · ${stats.sixes||0}×6 · SR ${sr}</span></div></article>`;
+  return `<article class="batter-card ${isStrike?'is-striker':''}" data-player-slot="${slot}" role="button" tabindex="0" aria-label="Change ${role}"><div class="player-photo-wrap">${photo?`<img class="live-player-photo" src="${photo}" alt="">`:`<div class="live-player-photo photo-placeholder">${esc((pl?.name||'?').slice(0,1).toUpperCase())}</div>`}${isStrike?'<span class="strike-star">★</span>':''}</div><div class="batter-details"><small>${isStrike?'STRIKER':'NON-STRIKER'}</small><b>${esc(pl?.name||'Select batsman')}</b><strong>${stats.runs} <small>(${stats.balls})</small></strong><span>SR ${sr}</span></div></article>`;
  };
  const bowlerPhoto=state.players.find(p=>p.id===m.bowler)?.photo||'';const economy=bo.legal?(bo.runs/(bo.legal/6)).toFixed(2):'0.00',bowlerLimit=bowlerOverLimit(m),bowlerOvers=`${Math.floor(bo.legal/6)}.${bo.legal%6}${bowlerLimit===null?'':`/${bowlerLimit}`} overs`;
- $('advancedPlayers').innerHTML=`<div class="batter-pair">${batterCard(m.striker,bs,true)}${batterCard(m.non,ns,false)}</div><article class="bowler-card" data-player-slot="bowler" role="button" tabindex="0" aria-label="Change bowler"><div>${bowlerPhoto?`<img class="live-bowler-photo" src="${bowlerPhoto}" alt="">`:'<div class="live-bowler-photo photo-placeholder">🏏</div>'}</div><div><small>BOWLER</small><b>${esc(playerName(m.bowler))}</b><span>${bowlerOvers} · ${bo.maidens||0} M · ${bo.runs} R · ${bo.wickets} W · Econ ${economy}</span></div></article>`;
+ const leftId=m.strikerCardSlotA||m.striker||m.non;
+ const rightId=m.nonCardSlotB||(leftId===m.striker?m.non:m.striker)||m.non;
+ const leftStats=inn.batters[leftId]||{runs:0,balls:0,fours:0,sixes:0};
+ const rightStats=inn.batters[rightId]||{runs:0,balls:0,fours:0,sixes:0};
+ $('advancedPlayers').innerHTML=`<div class="batter-pair">${batterCard(leftId,leftStats,leftId===m.striker)}${batterCard(rightId,rightStats,rightId===m.striker)}</div><article class="bowler-card" data-player-slot="bowler" role="button" tabindex="0" aria-label="Change bowler"><div>${bowlerPhoto?`<img class="live-bowler-photo" src="${bowlerPhoto}" alt="">`:'<div class="live-bowler-photo photo-placeholder">🏏</div>'}</div><div><small>BOWLER</small><b>${esc(playerName(m.bowler))}</b><span>${bowlerOvers} · ${bo.maidens||0} M · ${bo.runs} R · ${bo.wickets} W · Econ ${economy}</span></div></article>`;
  document.querySelectorAll('#advancedPlayers [data-player-slot]').forEach(card=>{
   card.onclick=()=>openPlayerChangeDialog(card.dataset.playerSlot);
   card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openPlayerChangeDialog(card.dataset.playerSlot)}};
@@ -793,8 +831,13 @@ function renderScorer(){const m=activeMatch();if(!m)return;const inn=getInnings(
  $('scoringLayout').classList.toggle('hidden',inningsBreak||m.status!=='live');
  $('overByOverPanel').classList.toggle('hidden',m.status!=='completed');if(m.status==='completed')renderOverByOver(m);
  renderScorecard(inn);
+ renderFallOfWickets(inn);
+ renderLiveCommentary(inn);
+ const first= m.innings?.[0];
+ const followEligible=inningsBreak&&(m.format==='Test Match'||m.matchType==='Official')&&first;
+ $('followOnSecondInnings').classList.toggle('hidden',!followEligible);
 }
-function manualChangeStrike(){const m=activeMatch();if(!m||!m.striker||!m.non)return toast('Select both batsmen first');snapshot(m);[m.striker,m.non]=[m.non,m.striker];save();renderScorer();toast('Strike changed — player cards swapped')}
+function manualChangeStrike(){const m=activeMatch();if(!m||!m.striker||!m.non)return toast('Select both batsmen first');snapshot(m);[m.striker,m.non]=[m.non,m.striker];save();renderScorer();toast('Strike changed')}
 function setScoringLayout(mode){state.settings.scoringLayout=mode;save();renderScorer();toast(mode==='compact'?'Compact scoring enabled':'Normal scoring enabled')}
 function matchPlayers(m,teamId){const ids=m.squads?.[teamId];return (ids?ids.map(id=>state.players.find(p=>p.id===id)):playersFor(teamId)).filter(p=>p&&p.teamId===teamId)}
 function fillPlayerPick(id,arr,selected){
@@ -826,6 +869,29 @@ function dismissalText(stats){
  return kind;
 }
 function renderScorecard(inn,targetId='scorecard'){const rows=Object.entries(inn.batters).map(([id,s])=>`<tr><td>${esc(playerName(id))}</td><td>${s.runs}</td><td>${s.balls}</td><td>${s.fours}</td><td>${s.sixes}</td><td>${s.balls?(s.runs/s.balls*100).toFixed(1):'0.0'}</td><td>${esc(dismissalText(s))}</td></tr>`).join('');const br=Object.entries(inn.bowlers).map(([id,s])=>`<tr><td>${esc(playerName(id))}</td><td>${Math.floor(s.legal/6)}.${s.legal%6}</td><td>${s.maidens}</td><td>${s.runs}</td><td>${s.wickets}</td><td>${s.legal?(s.runs/(s.legal/6)).toFixed(2):'0.00'}</td></tr>`).join('');const m=activeMatch(),award=m?.playerOfMatch?`<p class="player-of-match-award"><b>Player of the Match:</b> ${esc(playerName(m.playerOfMatch))}</p>`:'';$(targetId).innerHTML=`<h3>${esc(team(inn.batting)?.name||'Batting')} — ${inn.runs}/${inn.wickets}</h3><div class="table-wrap"><table><thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th><th>Dismissal</th></tr></thead><tbody>${rows||'<tr><td colspan="7">No batting data yet</td></tr>'}</tbody></table></div><h3>Bowling</h3><div class="table-wrap"><table><thead><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr></thead><tbody>${br||'<tr><td colspan="6">No bowling data yet</td></tr>'}</tbody></table></div><p class="hint">Extras: ${Object.entries(inn.extras).map(([k,v])=>`${k} ${v}`).join(' • ')}</p>${award}`}
+function renderFallOfWickets(inn){
+ const box=$('fallOfWickets');if(!box)return;
+ const wickets=Object.entries(inn.batters||{}).filter(([,stats])=>stats.out).map(([id,stats])=>`${stats.runs}/${stats.balls} · ${playerName(id)} · ${dismissalText(stats)}`);
+ box.classList.toggle('hidden',wickets.length===0);
+ box.innerHTML=wickets.length?`<h3>Fall of Wickets</h3><p class="hint">${wickets.join('  •  ')}</p>`:'';
+}
+function renderLiveCommentary(inn){
+ const box=$('liveCommentary');if(!box)return;
+ const entries=Array.isArray(inn.commentary)?inn.commentary.slice(-12).reverse():[];
+ box.classList.toggle('hidden',entries.length===0);
+ box.innerHTML=entries.length?`<h3>Commentary</h3>${entries.map(entry=>`<p class="hint"><b>${entry.kind==='manual'?'Manual':'Auto'}:</b> ${esc(entry.text)}</p>`).join('')}`:'';
+}
+function addCommentary(text,kind='auto'){
+ if(state.settings.commentary===false)return;
+ const inn=getInnings(activeMatch());inn.commentary=Array.isArray(inn.commentary)?inn.commentary:[];
+ inn.commentary.push({text:String(text),kind,at:Date.now()});
+ if(inn.commentary.length>200)inn.commentary.shift();
+}
+function addManualCommentary(){
+ const input=$('manualCommentaryInput'),text=input.value.trim();
+ if(!text)return toast('Enter commentary text');
+ addCommentary(text,'manual');save();input.value='';toast('Commentary added');
+}
 function sinceLastBoundary(inn){
  const balls=Array.isArray(inn.balls)?inn.balls:[];
  let lastBoundary=-1;
@@ -999,7 +1065,7 @@ async function shareScorecardPdf(){
   const url=URL.createObjectURL(pdf),link=document.createElement('a');link.href=url;link.download=filename;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);toast('PDF downloaded. Share it from your device.');
  }catch(error){if(error.name==='AbortError')return;toast(`Could not share scorecard PDF: ${error.message}`)}
 }
-function renderAll(){profileMarkup();fillTeamSelects();renderDashboard();renderRecentMatches();renderTeams();renderCareerHistory();renderHistory();renderLive();renderTournaments()}
+function renderAll(){profileMarkup();fillTeamSelects();fillTournamentTeams();renderDashboard();renderRecentMatches();renderTeams();renderCareerHistory();renderHistory();renderLive();renderTournaments()}
 function renderDashboard(){$('totalMatches').textContent=state.matches.length;$('totalTeams').textContent=state.teams.length;$('totalPlayers').textContent=state.players.length;$('liveCount').textContent=state.matches.filter(m=>m.status==='live').length}
 function renderRecentMatches(){const recent=state.matches.slice(0,5);const list=$('recentMatches');list.className=recent.length?'match-list':'match-list empty';list.innerHTML=recent.map(matchCard).join('')||'No matches yet. Create your first match.';bindCards()}
 function matchCard(m){
@@ -1120,8 +1186,37 @@ function renderPlayerHistory(playerId){
 }
 function careerMetrics(entries){return entries.map(([label,value])=>`<div><small>${esc(label)}</small><b>${esc(value)}</b></div>`).join('')}
 function matchActionButtons(m){return `<button class="ghost" data-open="${esc(m.id)}">Scorecard</button>${m.status==='completed'?` <button class="ghost" data-share-match="${esc(m.id)}">Share</button>`:''}`}
+function fillTournamentTeams(){
+ const box=$('tournamentTeams');if(!box)return;
+ box.innerHTML=state.teams.length?state.teams.map(teamItem=>`<label class="tournament-team-option"><input type="checkbox" value="${esc(teamItem.id)}"><span>${esc(teamItem.name)}</span></label>`).join(''):'<p class="muted">Add teams before creating a tournament.</p>';
+}
+function generateTournamentFixtures(teamIds,format){
+ const fixtures=[];
+ if(format==='roundRobin'||format==='groupKnockout'){
+  for(let i=0;i<teamIds.length;i++)for(let j=i+1;j<teamIds.length;j++)fixtures.push({id:uid(),stage:format==='groupKnockout'?'Group':'Round Robin',teams:[teamIds[i],teamIds[j]],status:'scheduled',result:''});
+ }
+ if(format==='knockout'||format==='groupKnockout'){
+  for(let i=0;i<teamIds.length;i+=2){
+   if(teamIds[i+1])fixtures.push({id:uid(),stage:'Knockout',teams:[teamIds[i],teamIds[i+1]],status:'scheduled',result:''});
+  }
+ }
+ return fixtures;
+}
+function createTournament(){
+ const name=$('tournamentName').value.trim(),format=$('tournamentFormat').value;
+ const teamIds=[...document.querySelectorAll('#tournamentTeams input:checked')].map(input=>input.value);
+ if(!name)return toast('Enter a tournament name');
+ if(teamIds.length<2)return toast('Select at least two participating teams');
+ const tournament={id:uid(),name,format,teamIds,fixtures:generateTournamentFixtures(teamIds,format),createdAt:Date.now(),status:'active'};
+ state.tournaments.push(tournament);$('tournamentName').value='';
+ save();renderAll();toast(`${name} created locally`);
+}
 function renderTournaments(){
- $('tournamentList').innerHTML=state.tournaments.map(t=>`<div class="tournament-row"><span class="tournament-icon">🏆</span><div><b>${esc(t.name)}</b><small>Cricket competition</small></div></div>`).join('')||'<p class="muted">No tournaments yet. Create one to get started.</p>';
+ $('tournamentList').innerHTML=state.tournaments.map(t=>{
+  const labels={roundRobin:'Round Robin',knockout:'Knockout',groupKnockout:'Group Stage + Knockout',custom:'Custom'};
+  const fixtures=(t.fixtures||[]).map(f=>`<li>${esc(team(f.teams[0])?.name||'Team')} vs ${esc(team(f.teams[1])?.name||'Team')} · ${esc(f.stage)} · ${esc(f.status||'scheduled')}${f.result?` · ${esc(f.result)}`:''}</li>`).join('');
+  return `<div class="tournament-row"><span class="tournament-icon">🏆</span><div><b>${esc(t.name)}</b><small>${esc(labels[t.format]||t.format||'Competition')} · ${t.teamIds?.length||0} teams · ${t.fixtures?.length||0} fixtures</small><ul>${fixtures||'<li>No fixtures</li>'}</ul></div></div>`;
+ }).join('')||'<p class="muted">No tournaments yet. Create one to get started.</p>';
  const stats=new Map();
  const rowFor=id=>{if(!stats.has(id))stats.set(id,{id,played:0,wins:0,losses:0,ties:0,points:0,runsFor:0,ballsFor:0,runsAgainst:0,ballsAgainst:0});return stats.get(id)};
  state.matches.filter(m=>m.status==='completed'&&m.matchType!=='Friendly'&&m.teams?.length===2&&m.innings?.length>=2).forEach(m=>{
@@ -1140,5 +1235,5 @@ function renderTournaments(){
  $('pointsTable').innerHTML=`<div class="standings-heading"><div><h3>🏆 Points Table</h3><p>Based on completed matches recorded on this device</p></div><span class="standings-live">● UPDATED</span></div><div class="table-wrap standings-table"><table><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>L</th><th>Pts</th><th>NRR</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 function download(blob,name){const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-function demo(){let a=state.teams.find(t=>t.name==='Green XI'&&t.managed!==false)||state.teams.find(t=>t.managed!==false),b=state.teams.find(t=>t.name==='City Stars'&&t.id!==a?.id);if(!a){a={id:uid(),name:'Green XI',managed:true};state.teams.push(a)}if(!b){b={id:uid(),name:'City Stars',managed:!isSingleTeamAccount()};state.teams.push(b)}for(let i=1;i<=11;i++){if(!state.players.some(p=>p.teamId===a.id&&p.name===`Green Player ${i}`))state.players.push({id:uid(),name:`Green Player ${i}`,teamId:a.id,role:i>7?'Bowler':'Batter'}) ;if(!state.players.some(p=>p.teamId===b.id&&p.name===`City Player ${i}`))state.players.push({id:uid(),name:`City Player ${i}`,teamId:b.id,role:i>7?'Bowler':'Batter'})}const m={id:uid(),title:'CRICDAIRY Demo Match',format:'T10',overs:10,venue:'Demo Ground',date:new Date().toISOString().slice(0,10),teams:[a.id,b.id],toss:{winner:a.id,decision:'bat'},innings:[newInnings(a.id,b.id)],current:0,status:'live',created:Date.now()};state.matches.unshift(m);currentId=m.id;save();page('scorer');openStartingPlayersDialog();toast('Demo match ready')}
+function demo(){let a=state.teams.find(t=>t.name==='Green XI'&&t.managed!==false)||state.teams.find(t=>t.managed!==false),b=state.teams.find(t=>t.name==='City Stars'&&t.id!==a?.id);if(!a){a={id:uid(),name:'Green XI',managed:true};state.teams.push(a)}if(!b){b={id:uid(),name:'City Stars',managed:!isSingleTeamAccount()};state.teams.push(b)}for(let i=1;i<=11;i++){if(!state.players.some(p=>p.teamId===a.id&&p.name===`Green Player ${i}`))state.players.push({id:uid(),name:`Green Player ${i}`,teamId:a.id,role:i>7?'Bowler':'Batter'}) ;if(!state.players.some(p=>p.teamId===b.id&&p.name===`City Player ${i}`))state.players.push({id:uid(),name:`City Player ${i}`,teamId:b.id,role:i>7?'Bowler':'Batter'})}const m={id:uid(),title:'CRICDAIRY Demo Match',format:'T10',matchType:'Friendly',overs:10,venue:'Demo Ground',date:new Date().toISOString().slice(0,10),teams:[a.id,b.id],toss:{winner:a.id,decision:'bat'},innings:[newInnings(a.id,b.id)],current:0,status:'live',created:Date.now()};state.matches.unshift(m);currentId=m.id;save();page('scorer');openStartingPlayersDialog();toast('Demo match ready')}
 init();

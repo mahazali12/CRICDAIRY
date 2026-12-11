@@ -3,7 +3,7 @@ CRICDAIRY - Reference-inspired front-navigation build
 WHAT CHANGED
 - Reworked the app shell to match the supplied CRICDAIRY showcase direction.
 - Main navigation is now a fixed bottom bar: Home, Matches, Teams, Profile.
-- The hamburger/drawer menu has been removed. All key sections are accessible through the Home tiles and bottom navigation.
+- The hamburger/drawer menu opens additional features while the bottom navigation remains fixed.
 - Home dashboard has tiles for Live Matches, Tournaments, Points Table, Match Results, Recent Matches, Start Match and Team & Player History.
 - Team & Player History is available from Home or Teams & Players. Select a team to see its match-by-match scores and results, or a player to see career totals and batting/bowling figures for every recorded match.
 - The Profile tab and profile pictures open the current user's profile. The CRICDAIRY brand picture is fixed to assets/app-display.jpg.
