@@ -1,0 +1,245 @@
+/* CRICDAIRY - MOBILE-ONLY APP LAYOUT
+   Add this file after style.css in index.html.
+   Keeps the app portrait-first, narrow, touch-friendly and free of side panels. */
+
+:root {
+  --mobile-app-width: 520px;
+  --mobile-nav-height: 66px;
+  --mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html, body {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-x: none;
+}
+
+body {
+  min-height: 100dvh;
+  margin: 0 auto;
+  background:
+    radial-gradient(ellipse at 50% -12%, rgba(0, 190, 220, .18), transparent 42%),
+    #050d1c;
+}
+
+.layout {
+  display: block !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  width: 100%;
+  max-width: var(--mobile-app-width);
+  min-height: calc(100dvh - 58px);
+  margin: 0 auto;
+}
+
+aside,
+.sidebar,
+.side-nav,
+.desktop-sidebar {
+  display: none !important;
+}
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  width: 100%;
+  max-width: var(--mobile-app-width);
+  height: auto;
+  min-height: 58px;
+  margin: 0 auto;
+  padding: 8px 12px;
+  gap: 8px;
+  background: rgba(5, 16, 34, .96);
+  border-bottom: 1px solid rgba(34, 211, 238, .28);
+  backdrop-filter: blur(14px);
+}
+
+.menu-toggle {
+  order: -1;
+  flex: 0 0 42px;
+}
+
+.brand { min-width: 0; gap: 8px; }
+.brand b { font-size: 17px; letter-spacing: 1px; }
+.brand small { display: none; }
+.header-display-pic { width: 38px; height: 38px; flex: 0 0 38px; }
+.head-actions { min-width: 0; gap: 5px; }
+#offlineTag { display: none; }
+#headerProfileName { display: none; }
+
+main {
+  display: block;
+  width: 100%;
+  max-width: var(--mobile-app-width);
+  min-width: 0;
+  margin: 0 auto;
+  padding: 12px 12px calc(var(--mobile-nav-height) + 24px + var(--mobile-safe-bottom));
+}
+
+.page { width: 100%; min-width: 0; }
+.page.active { display: block; }
+.section-head { align-items: flex-start; flex-wrap: wrap; gap: 9px; margin: 14px 0 12px; }
+.section-head h1 { font-size: 22px; line-height: 1.2; }
+.welcome { min-height: 0; padding: 17px; gap: 8px; border-radius: 17px; }
+.welcome h1 { font-size: clamp(25px, 7vw, 34px); }
+.hero-ball { font-size: 54px; flex: 0 0 auto; }
+
+.home-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin: 12px 0;
+}
+.home-tile {
+  min-width: 0;
+  min-height: 96px;
+  padding: 12px 9px;
+  border-radius: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.home-tile b, .home-tile small { display: block; }
+.home-tile b { font-size: 13px; line-height: 1.25; }
+.home-tile small { margin-top: 4px; font-size: 10px; line-height: 1.3; }
+.tile-icon { font-size: 23px; }
+
+.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.stat { min-width: 0; padding: 12px; }
+.stat strong { font-size: 23px; }
+
+.panel, .stat, .match-card { min-width: 0; border-radius: 13px; }
+.panel { padding: 13px; }
+.two-col, .form-grid, .scoring-layout { grid-template-columns: minmax(0, 1fr) !important; gap: 10px; }
+.form-grid label, .panel label { min-width: 0; }
+input, select, textarea { min-width: 0; max-width: 100%; min-height: 44px; font-size: 16px; }
+button, .score-image-download { min-height: 44px; touch-action: manipulation; }
+.actions { flex-wrap: wrap; }
+.actions > button { flex: 1 1 130px; }
+
+.score-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 15px;
+}
+.big-score { font-size: clamp(38px, 11vw, 48px); }
+.target-box { text-align: right; }
+.advanced-players { grid-column: 1 / -1; }
+.player-strip {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.player-strip > div { min-width: 0; padding: 10px; }
+.advanced-players, .live-insights { min-width: 0; }
+
+.scoring-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.scoring-toolbar > button { flex: 1 1 100%; }
+.layout-switch { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; width: 100%; }
+.layout-switch span { margin-right: auto; }
+#scoringLayout .run-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.run-grid button { min-height: 58px; padding: 12px 5px; font-size: 23px; }
+.button-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.button-grid.controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.button-grid button, .controls button { min-width: 0; padding: 10px 7px; }
+.scorecard-panel { overflow: hidden; }
+.table-wrap, #scorecard, #firstInningsScorecard { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table { min-width: 420px; }
+.match-card { align-items: flex-start; flex-wrap: wrap; }
+.squad-list { grid-template-columns: minmax(0, 1fr) !important; }
+.squad-head { align-items: stretch; }
+.count-label { width: 100%; }
+.profile-edit-row { align-items: flex-start; flex-direction: column; gap: 10px; }
+.settings-avatar { width: 82px; height: 82px; flex-basis: 82px; }
+
+.bottom-nav {
+  position: fixed !important;
+  z-index: 60;
+  left: 50% !important;
+  right: auto !important;
+  bottom: 0 !important;
+  transform: translateX(-50%);
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
+  max-width: var(--mobile-app-width);
+  min-height: calc(var(--mobile-nav-height) + var(--mobile-safe-bottom));
+  padding: 6px 7px calc(6px + var(--mobile-safe-bottom));
+  background: rgba(3, 12, 27, .97);
+  border-top: 1px solid rgba(34, 211, 238, .35);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, .32);
+  backdrop-filter: blur(16px);
+}
+.bottom-nav-item {
+  display: flex;
+  min-width: 0;
+  min-height: 48px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+}
+.bottom-nav-item span { font-size: 21px; line-height: 1; }
+.bottom-nav-item small { font-size: 10px; white-space: nowrap; }
+.bottom-nav-item.active { color: #16e58a; }
+
+.app-drawer {
+  z-index: 75;
+  width: min(310px, 84vw);
+  max-width: 310px;
+  padding-top: 78px;
+}
+.app-drawer .nav {
+  width: 100%;
+  min-height: 48px;
+  text-align: left;
+}
+.drawer-scrim {
+  z-index: 74;
+}
+
+dialog.scoring-dialog {
+  width: min(92vw, 460px);
+  max-width: 460px;
+  max-height: 84dvh;
+  overflow-y: auto;
+  border-radius: 16px;
+  padding: 17px;
+}
+dialog::backdrop { background: rgba(0, 4, 12, .76); }
+.toast, .celebration-banner {
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--mobile-nav-height) + 12px + var(--mobile-safe-bottom));
+  max-width: 496px;
+  margin: 0 auto;
+}
+
+@media (min-width: 521px) {
+  body {
+    max-width: var(--mobile-app-width);
+    min-height: 100dvh;
+    box-shadow: 0 0 45px rgba(0, 0, 0, .45);
+    border-left: 1px solid rgba(34, 211, 238, .15);
+    border-right: 1px solid rgba(34, 211, 238, .15);
+  }
+  header, .layout, main, .bottom-nav { max-width: var(--mobile-app-width); }
+}
+
+@media (max-width: 360px) {
+  main { padding-left: 9px; padding-right: 9px; }
+  .home-quick-grid { gap: 7px; }
+  .home-tile { min-height: 88px; padding: 10px 7px; }
+  .home-tile b { font-size: 12px; }
+  .player-strip { grid-template-columns: minmax(0, 1fr); }
+  .button-grid.controls { grid-template-columns: minmax(0, 1fr); }
+  .brand b { font-size: 15px; }
+  .header-display-pic { width: 34px; height: 34px; }
+}

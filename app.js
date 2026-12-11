@@ -36,7 +36,7 @@ async function requestPersistentStorage(){
  }catch(error){status.textContent='Could not confirm local storage persistence: '+error.message}
 }
 function hideSplash(){const splash=$('splashScreen');if(!splash)return;splash.classList.add('splash-hidden');setTimeout(()=>splash.remove(),500)}
-function page(p){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));document.querySelectorAll('.nav,.bottom-nav-item').forEach(x=>x.classList.toggle('active',x.dataset.page===p));if(p==='scorer'&&currentId){state.settings.lastActiveMatchId=currentId;Store.save(state,cloudScope).catch(error=>toast(`Offline save failed: ${error.message}`))}if(p==='scorer')renderScorer();if(p==='teamplayerhistory')showCareerHistory('team')}
+function page(p){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));document.querySelectorAll('.nav,.bottom-nav-item').forEach(x=>x.classList.toggle('active',x.dataset.page===p));closeDrawer();if(p==='scorer'&&currentId){state.settings.lastActiveMatchId=currentId;Store.save(state,cloudScope).catch(error=>toast(`Offline save failed: ${error.message}`))}if(p==='scorer')renderScorer();if(p==='teamplayerhistory')showCareerHistory('team')}
 function activeMatch(){return state.matches.find(m=>m.id===currentId)}
 function matchFormatLabel(m){const format=m.format||'Match';return m.overs&&!/overs/i.test(format)?`${format} · ${m.overs} overs`:format}
 function resumeCurrentMatch(){
@@ -60,6 +60,11 @@ function normalizeTeamOwnership(data,singleTeam){
 function defaultProfileName(){const email=cloudUser?.user?.email;return cloudUser?.account?.username||cloudUser?.user?.user_metadata?.username||email?.split('@')[0]?.trim()||'My Profile'}
 function normalizeState(data){const value=Store.normalize(data||Store.defaults());if(!value.settings.profileName||value.settings.profileName==='Admin')value.settings.profileName=defaultProfileName();if(!value.settings.profilePhoto||value.settings.profilePhoto==='./assets/admin-profile.jpg')value.settings.profilePhoto='';delete value.settings.login;delete value.settings.password;delete value.settings.displayPhoto;return value}
 function cloudStatus(message){$('cloudStatus').textContent=message||'';$('accountStatus').textContent=message||'Cloud sync is ready.'}
+function closeDrawer(){
+ document.body.classList.remove('drawer-open');
+ const toggle=$('menuToggle');
+ if(toggle){toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','Open menu')}
+}
 function updateAccountUI(){
  const configured=Cloud.configured(),signedIn=!!cloudUser;
  $('cloudStatus').textContent=configured?(signedIn?(cloudUser.offline?'● Cloud account (offline)':'● Signed in'):'○ Not signed in'):'';
@@ -190,6 +195,14 @@ async function signOutCloud(){
 }
 function setup(){
  document.querySelectorAll('dialog').forEach(dialog=>dialog.addEventListener('close',()=>setTimeout(showNextCelebration,0)));
+ $('menuToggle').onclick=()=>{
+  const open=!document.body.classList.contains('drawer-open');
+  document.body.classList.toggle('drawer-open',open);
+  $('menuToggle').setAttribute('aria-expanded',open?'true':'false');
+  $('menuToggle').setAttribute('aria-label',open?'Close menu':'Open menu');
+ };
+ $('drawerScrim').onclick=closeDrawer;
+ document.addEventListener('keydown',event=>{if(event.key==='Escape')closeDrawer()});
  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;$('installApp').classList.remove('hidden')});
  window.addEventListener('appinstalled',()=>{$('installApp').classList.add('hidden');installPrompt=null;toast('CRICDAIRY installed')});
  $('installApp').onclick=async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$('installApp').classList.add('hidden')};
