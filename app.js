@@ -1,4 +1,4 @@
-let state, currentId=null, undoStack=[], pendingExtra=null, cloudUser=null, cloudScope='local', cloudReady=false, cloudUpdatedAt=null, cloudDirty=false, cloudSyncTimer=null, cloudSyncInFlight=false, installPrompt=null, offlineBackupSession=false, phoneOtpContact='', scoreImageBlob=null, scoreImageUrl=null, scoreImageFilename='scorecard.png';
+let state, currentId=null, undoStack=[], pendingExtra=null, cloudUser=null, cloudScope='local', cloudReady=false, cloudUpdatedAt=null, cloudDirty=false, cloudSyncTimer=null, cloudSyncInFlight=false, installPrompt=null, offlineBackupSession=false, phoneOtpContact='', localProfile=null, screenWakeLock=null, scoreImageBlob=null, scoreImageUrl=null, scoreImageFilename='scorecard.png';
 let celebrationQueue=[],celebrationTimer=null;
 const OFFLINE_BACKUP_SESSION_KEY='cricdairy_offline_account_v1';
 const $=id=>document.getElementById(id), uid=()=>Math.random().toString(36).slice(2,10);
@@ -25,6 +25,7 @@ function updateOfflineTag(){
 }
 async function requestPersistentStorage(){
  const status=$('localDataPersistence');
+ if(!status)return;
  if(!navigator.storage||typeof navigator.storage.persisted!=='function'||typeof navigator.storage.persist!=='function'){
   status.textContent='This browser cannot request persistent local storage. Guest data may be removed by browser storage cleanup.';
   return;
@@ -36,12 +37,13 @@ async function requestPersistentStorage(){
  }catch(error){status.textContent='Could not confirm local storage persistence: '+error.message}
 }
 function hideSplash(){const splash=$('splashScreen');if(!splash)return;splash.classList.add('splash-hidden');setTimeout(()=>splash.remove(),500)}
-function page(p){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));document.querySelectorAll('.nav,.bottom-nav-item').forEach(x=>x.classList.toggle('active',x.dataset.page===p));closeDrawer();if(p==='scorer'&&currentId){state.settings.lastActiveMatchId=currentId;Store.save(state,cloudScope).catch(error=>toast(`Offline save failed: ${error.message}`))}if(p==='scorer')renderScorer();if(p==='teamplayerhistory')showCareerHistory('team')}
+function page(p){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));document.querySelectorAll('.nav,.bottom-nav-item').forEach(x=>x.classList.toggle('active',x.dataset.page===p));closeDrawer();if(p==='scorer'&&currentId){state.settings.lastActiveMatchId=currentId;Store.save(state,cloudScope).catch(error=>toast(`Offline save failed: ${error.message}`));requestScreenLock()}if(p==='scorer')renderScorer();if(p==='teamplayerhistory')showCareerHistory('team')}
 function activeMatch(){return state.matches.find(m=>m.id===currentId)}
 function matchFormatLabel(m){const format=m.format||'Match';return m.overs&&!/overs/i.test(format)?`${format} · ${m.overs} overs`:format}
 function resumeCurrentMatch(){
- const liveMatches=state.matches.filter(item=>item.status==='live'),match=liveMatches.find(item=>item.id===state.settings.lastActiveMatchId)||liveMatches.sort((a,b)=>(b.created||0)-(a.created||0))[0];
+ const liveMatches=state.matches.filter(item=>item.status==='live'||item.status==='paused'),match=liveMatches.find(item=>item.id===state.settings.lastActiveMatchId)||liveMatches.sort((a,b)=>(b.created||0)-(a.created||0))[0];
  if(!match)return;
+ if(match.status==='paused')match.status='live';
  currentId=match.id;page('scorer');
  if(!match.inningsBreak&&match.pendingSelections?.length)openNextPendingSelection();
  else if(!match.inningsBreak&&(!match.striker||!match.non||!match.bowler))openStartingPlayersDialog();
@@ -66,37 +68,58 @@ function closeDrawer(){
  if(toggle){toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','Open menu')}
 }
 function updateAccountUI(){
- const configured=Cloud.configured(),signedIn=!!cloudUser;
- $('cloudStatus').textContent=configured?(signedIn?(cloudUser.offline?'● Cloud account (offline)':'● Signed in'):'○ Not signed in'):'';
- $('accountStatus').textContent=configured?(signedIn?`Account: ${cloudUser.user.email||cloudUser.user.phone||cloudUser.account?.username||'signed in'}${cloudUser.offline?' • offline; changes stay on this device':''}`:'Sign in with the same account on each phone to sync and restore your data.'):'Cloud sync is not configured in this app. Saved data remains on this device.';
- $('accountBtn').classList.toggle('hidden',!configured);
- $('accountBtn').textContent=offlineBackupSession?'Sign in to sync':signedIn?'Sign out':'Sign in to sync';
- $('accountAction').textContent=offlineBackupSession?'Sign in to sync':signedIn?'Sign out':'Sign in / create account';
- $('accountAction').disabled=!configured;
- $('syncNow').disabled=!configured||!signedIn||!cloudReady||!!cloudUser?.offline;
- $('loadCloud').disabled=!configured||!signedIn||!cloudReady||!!cloudUser?.offline;
- const usernamePanel=$('accountUsernamePanel'),canEditUsername=signedIn&&!cloudUser.offline&&!offlineBackupSession;
- usernamePanel.classList.toggle('hidden',!canEditUsername);
- if(canEditUsername)$('accountUsernameInput').value=cloudUser.account?.username||'';
- $('addQuickTeam').textContent=isSingleTeamAccount()&&managedTeamCount()?'＋ Add opponent':'＋ Add team';
- if(!configured&&!$('cloudAuthMsg').textContent)$('cloudAuthMsg').textContent='Optional cloud sync is not configured. You can continue using this device as a guest.';
+ $('cloudStatus').textContent=localProfile?`● ${localProfile.displayName||localProfile.username}`:'○ Guest';
+ if($('accountStatus'))$('accountStatus').textContent=localProfile?`Signed in locally as ${localProfile.username}`:'Guest mode — complete offline use';
+ if($('accountBtn')){ $('accountBtn').classList.remove('hidden');$('accountBtn').textContent=localProfile?'Switch / log out':'Local account'; }
+ if($('accountAction'))$('accountAction').textContent=localProfile?'Log out':'Choose local profile';
+ $('addQuickTeam').textContent='＋ Add team';
 }
 async function init(){
- let configured=false, session=null, offlineRecord=null;
- try{configured=Cloud.configure()}catch(error){toast(error.message)}
- if(configured){try{session=await Cloud.restoreSession()}catch(error){toast('Account session could not be restored: '+error.message)}}
- if(!session)offlineRecord=readOfflineBackupSession();
- offlineBackupSession=!!offlineRecord;
- cloudUser=session||(offlineRecord?{user:{id:offlineRecord.userId,email:offlineRecord.email||''},account:{username:offlineRecord.username||'',single_team:offlineRecord.singleTeam===true},offline:true,offlineBackup:true}:null);
- cloudScope=session?.user?.id||offlineRecord?.userId||'local';
+ let session=null;
+ try{session=await LocalAuth.restoreSession()}catch(error){toast('Local profile could not be restored: '+error.message)}
+ localProfile=session;
+ cloudScope=session?.id||'local';
  state=normalizeState(await Store.init(cloudScope));
  $('matchDate').value=new Date().toISOString().slice(0,10);
- renderAll();setup();restoreMatchSetupDraft();updateAccountUI();requestPersistentStorage();
+ renderAll();setup();restoreMatchSetupDraft();updateAccountUI();requestPersistentStorage();updateProfileList();loadSettingsControls();updateStorageInfo();
  document.documentElement.dir='ltr';
- if(offlineBackupSession){renderAll();updateAccountUI();cloudStatus('Saved account data opened on this device. Sign in online to sync it.');resumeCurrentMatch();hideSplash();return}
- if(session){cloudReady=true;if(session.offline){cloudStatus('Offline: showing this account’s saved device copy. Connect and tap Sync now to refresh.');resumeCurrentMatch();hideSplash();return}try{await loadAccountData(session,false)}catch(error){cloudReady=false;renderAll();updateAccountUI();cloudStatus('Cloud data could not be loaded: '+error.message+' This device’s saved copy is still open.');}}
+ const welcomeSeen=localStorage.getItem('cricdairy_welcome_seen_v1')==='1';
+ if(!welcomeSeen||(!session&&!localStorage.getItem('cricdairy_guest_v1'))){localStorage.setItem('cricdairy_welcome_seen_v1','1');setTimeout(()=>openLocalAuth('login'),50)}
  resumeCurrentMatch();hideSplash();
 }
+function openLocalAuth(mode='login'){
+ $('login').classList.remove('hidden');
+ $('signupFields').classList.toggle('hidden',mode!=='create');
+ $('forgotPasswordFields').classList.toggle('hidden',mode!=='forgot');
+ $('localAuthLogin').classList.toggle('hidden',mode==='create'||mode==='forgot');
+ $('forgotPassword').classList.toggle('hidden',mode==='create'||mode==='forgot');
+ $('cloudAuthMsg').textContent='';
+}
+async function switchToProfile(profile){
+ try{
+  await LocalAuth.logout();
+  localStorage.removeItem('cricdairy_guest_v1');
+  const session=await LocalAuth.login(profile.username,await promptPassword('Enter password for '+profile.username));
+  localProfile=session;cloudScope=session.id;
+  state=normalizeState(await Store.load(cloudScope));
+  await Store.save(state,cloudScope);renderAll();updateAccountUI();resumeCurrentMatch();$('login').classList.add('hidden');toast('Profile switched');
+ }catch(error){toast(error.message)}
+}
+async function promptPassword(text){const value=prompt(text);if(!value)throw new Error('Password is required');return value}
+async function activateProfile(profile){
+ localProfile=profile;cloudScope=profile.id;
+ const guestState=normalizeState(await Store.load('local'));
+ let profileState=normalizeState(await Store.load(cloudScope));
+ if(hasLocalData(guestState)&&(!hasLocalData(profileState))&&confirm('Move guest teams, players and matches into this local profile?')){
+  profileState=guestState;await Store.save(profileState,cloudScope);
+ }
+ state=profileState;renderAll();restoreMatchSetupDraft();updateAccountUI();updateProfileList();
+}
+async function updateProfileList(){
+ const box=$('profileList');if(!box)return;
+ try{const profiles=await LocalAuth.listProfiles();box.innerHTML=profiles.length?profiles.map(profile=>`<button class="ghost profile-switch" type="button" data-profile-id="${esc(profile.id)}">${esc(profile.displayName||profile.username)} · ${esc(profile.username)}</button>`).join(''):'<p class="muted">No local profiles yet.</p>';document.querySelectorAll('[data-profile-id]').forEach(button=>button.onclick=()=>switchProfileById(button.dataset.profileId));}catch(error){box.innerHTML='<p class="muted">Profiles could not be opened.</p>'}
+}
+async function switchProfileById(id){const profiles=await LocalAuth.listProfiles();const profile=profiles.find(item=>item.id===id);if(profile)await switchToProfile(profile)}
 async function loadAccountData(user,allowLocalImport){
  const account=await Cloud.getAccount(user),remote=await Cloud.getData(user);
  let nextState=Store.defaults(),shouldUpload=false;
@@ -193,6 +216,117 @@ async function signOutCloud(){
  cloudUser=null;cloudScope='local';cloudReady=false;cloudUpdatedAt=null;cloudDirty=false;currentId=null;undoStack=[];state=normalizeState(await Store.load('local'));
  renderAll();updateAccountUI();$('login').classList.add('hidden');$('cloudAuthMsg').textContent='';
 }
+function setupBackupAndSettings(){
+ $('exportBackup').onclick=async()=>{
+  try{
+   const profiles=await LocalAuth.listProfiles();
+   const backup={format:'CRICDAIRY_FULL_BACKUP',version:1,createdAt:new Date().toISOString(),profiles,data:state};
+   download(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}),'cricdairy-full-backup-'+new Date().toISOString().slice(0,10)+'.json');
+   $('backupStatus').textContent='Full backup exported successfully.';
+   toast('Full backup exported');
+  }catch(error){$('backupStatus').textContent='Backup export failed: '+error.message;toast('Backup export failed')}
+ };
+ $('importBackup').onchange=async event=>{
+  const file=event.target.files[0];if(!file)return;
+  try{
+   if(file.size>50*1024*1024)throw new Error('Backup is larger than 50 MB');
+   const parsed=JSON.parse(await file.text());
+   if(parsed.format!=='CRICDAIRY_FULL_BACKUP'||parsed.version!==1||!parsed.data)throw new Error('This is not a valid CRICDAIRY full backup');
+   const restored=Store.normalize(parsed.data);
+   if(!confirm('Replace ALL current teams, players, matches and settings with this validated backup?'))return;
+   if(parsed.profiles)await LocalAuth.importProfiles(parsed.profiles);
+   state=restored;await Store.save(state,cloudScope);renderAll();restoreMatchSetupDraft();$('backupStatus').textContent='Backup restored successfully.';
+   toast('Backup restored');
+  }catch(error){$('backupStatus').textContent='Restore failed: '+error.message;toast('Invalid or failed backup')}
+  finally{event.target.value=''}
+ };
+ $('saveSettings').onclick=async()=>{
+  state.settings.appearance=$('appearanceSetting').value;
+  state.settings.defaultFormat=$('defaultFormatSetting').value;
+  state.settings.scoringLayout=$('scoringLayoutSetting').value;
+  state.settings.commentaryLang=$('commentaryLangSetting').value;
+  state.settings.commentary=$('commentarySetting').value==='on';
+  state.settings.fourEffect=$('fourEffectSetting').value==='on';
+  state.settings.sixEffect=$('sixEffectSetting').value==='on';
+  state.settings.wicketEffect=$('wicketEffectSetting').value==='on';
+  state.settings.screenLock=$('screenLockSetting').value==='on';
+  await Store.save(state,cloudScope);renderAll();toast('Settings saved');
+ };
+ $('profilePhotoInput').onchange=()=>{};
+ updateStorageInfo();
+}
+function loadSettingsControls(){
+ const s=state?.settings||{};
+ if($('appearanceSetting'))$('appearanceSetting').value=s.appearance||'dark-futuristic';
+ if($('defaultFormatSetting'))$('defaultFormatSetting').value=s.defaultFormat||'T20';
+ if($('scoringLayoutSetting'))$('scoringLayoutSetting').value=s.scoringLayout||'normal';
+ if($('commentaryLangSetting'))$('commentaryLangSetting').value=s.commentaryLang||'ur';
+ if($('commentarySetting'))$('commentarySetting').value=s.commentary===false?'off':'on';
+ if($('fourEffectSetting'))$('fourEffectSetting').value=s.fourEffect===false?'off':'on';
+ if($('sixEffectSetting'))$('sixEffectSetting').value=s.sixEffect===false?'off':'on';
+ if($('wicketEffectSetting'))$('wicketEffectSetting').value=s.wicketEffect===false?'off':'on';
+ if($('screenLockSetting'))$('screenLockSetting').value=s.screenLock===false?'off':'on';
+}
+async function updateStorageInfo(){
+ const box=$('storageInfo');if(!box)return;
+ try{
+  if(navigator.storage?.estimate){const estimate=await navigator.storage.estimate();box.textContent=`Browser storage: ${Math.round((estimate.usage||0)/1024/1024)} MB used of ${Math.round((estimate.quota||0)/1024/1024)} MB. IndexedDB is enabled.`}
+  else box.textContent='IndexedDB is used; browser storage details are unavailable.';
+ }catch(error){box.textContent='Could not inspect storage: '+error.message}
+}
+async function requestScreenLock(){
+ if(state?.settings?.screenLock!==true||!navigator.wakeLock)return;
+ try{screenWakeLock=await navigator.wakeLock.request('screen')}catch(error){toast('Screen lock could not be enabled')}
+}
+function setupLocalAuth(){
+ $('accountModeToggle').onclick=()=>openLocalAuth('create');
+ $('cancelCreateAccount').onclick=()=>openLocalAuth('login');
+ $('forgotPassword').onclick=()=>openLocalAuth('forgot');
+ $('cancelForgotPassword').onclick=()=>openLocalAuth('login');
+ $('cloudSignIn').onclick=async()=>{
+  const username=$('accountIdentifier').value.trim(),password=$('accountPassword').value;
+  if(!username||!password){$('cloudAuthMsg').textContent='Enter username and password.';return}
+  $('cloudSignIn').disabled=true;$('cloudAuthMsg').textContent='Opening local profile…';
+  try{
+   const profile=await LocalAuth.login(username,password);
+   await activateProfile(profile);
+   await Store.save(state,profile.id);
+   localStorage.removeItem('cricdairy_guest_v1');
+   $('login').classList.add('hidden');toast('Local profile opened');
+  }catch(error){$('cloudAuthMsg').textContent=error.message}
+  finally{$('cloudSignIn').disabled=false}
+ };
+ $('accountPassword').onkeydown=e=>{if(e.key==='Enter')$('cloudSignIn').click()};
+ $('cloudSignUp').onclick=async()=>{
+  const displayName=$('accountUsername').value.trim(),username=$('localCreateUsername').value.trim(),password=$('localCreatePassword').value,recovery=$('localRecoveryAnswer').value;
+  $('cloudSignUp').disabled=true;$('cloudAuthMsg').textContent='Creating local profile…';
+  try{
+   const profile=await LocalAuth.createAccount(displayName,username,password,recovery);
+   await activateProfile(profile);
+   await Store.save(state,profile.id);
+   localStorage.removeItem('cricdairy_guest_v1');
+   localProfile=profile;cloudScope=profile.id;updateAccountUI();$('login').classList.add('hidden');toast('Local account created');
+  }catch(error){$('cloudAuthMsg').textContent=error.message}
+  finally{$('cloudSignUp').disabled=false}
+ };
+ $('resetLocalPassword').onclick=async()=>{
+  try{await LocalAuth.resetPassword($('forgotUsername').value,$('forgotAnswer').value,$('forgotNewPassword').value);$('cloudAuthMsg').textContent='Password reset successfully. You can log in now.';openLocalAuth('login')}
+  catch(error){$('cloudAuthMsg').textContent=error.message}
+ };
+ $('offlineAccess').onclick=async()=>{
+  await LocalAuth.logout();localProfile=null;cloudScope='local';
+  localStorage.setItem('cricdairy_guest_v1','1');
+  state=normalizeState(await Store.load('local'));await Store.save(state,'local');
+  renderAll();restoreMatchSetupDraft();updateAccountUI();$('login').classList.add('hidden');resumeCurrentMatch();toast('Using this device as Guest');
+ };
+ $('accountBtn').onclick=()=>openLocalAuth('login');
+ $('accountAction').onclick=async()=>{
+  await LocalAuth.logout();localProfile=null;cloudScope='local';
+  state=normalizeState(await Store.load('local'));renderAll();updateAccountUI();openLocalAuth('login');
+ };
+ $('switchProfile').onclick=()=>openLocalAuth('login');
+ setupBackupAndSettings();
+}
 function setup(){
  document.querySelectorAll('dialog').forEach(dialog=>dialog.addEventListener('close',()=>setTimeout(showNextCelebration,0)));
  $('menuToggle').onclick=()=>{
@@ -203,6 +337,15 @@ function setup(){
  };
  $('drawerScrim').onclick=closeDrawer;
  document.addEventListener('keydown',event=>{if(event.key==='Escape')closeDrawer()});
+ $('pauseMatch').onclick=()=>{
+  const m=activeMatch();if(!m||m.status!=='live')return;
+  m.status='paused';m.pausedAt=Date.now();save();page('live');toast('Match paused and saved');
+ };
+ $('abandonMatch').onclick=()=>{
+  const m=activeMatch();if(!m||m.status==='completed')return;if(!confirm('Abandon this match? You can keep it in history and cannot normally resume scoring.'))return;
+  m.status='abandoned';m.abandonedAt=Date.now();save();page('history');toast('Match abandoned and saved');
+ };
+ setupLocalAuth();
  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;$('installApp').classList.remove('hidden')});
  window.addEventListener('appinstalled',()=>{$('installApp').classList.add('hidden');installPrompt=null;toast('CRICDAIRY installed')});
  $('installApp').onclick=async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$('installApp').classList.add('hidden')};
@@ -212,15 +355,6 @@ function setup(){
  updateOfflineTag();
  $('saveProfile').onclick=saveProfile;
  $('removeProfilePhoto').onclick=()=>{state.settings.profilePhoto='';$('profilePhotoInput').value='';save();toast('Profile picture removed')};
- $('saveAccountUsername').onclick=async()=>{
-  const username=$('accountUsernameInput').value.trim().toLowerCase();
-  if(!/^[a-z0-9_]{3,32}$/.test(username))return toast('Use 3–32 letters, numbers, or underscores for the username');
-  if(!cloudUser||cloudUser.offline||offlineBackupSession)return toast('Sign in online to change the account username');
-  $('saveAccountUsername').disabled=true;
-  try{cloudUser.account=cloudUser.account||{};cloudUser.account.username=await Cloud.setUsername(cloudUser,username);updateAccountUI();toast('Account username saved')}
-  catch(error){toast('Could not save account username: '+error.message)}
-  finally{$('saveAccountUsername').disabled=false}
- };
  document.querySelectorAll('.nav,.bottom-nav-item').forEach(b=>b.onclick=()=>page(b.dataset.page));
  document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>page(b.dataset.go));
  $('teamHistoryTab').onclick=()=>showCareerHistory('team');$('playerHistoryTab').onclick=()=>showCareerHistory('player');
@@ -273,56 +407,7 @@ function setup(){
  $('viewFirstInnings').onclick=openFirstInningsDialog;
  $('closeFirstInnings').onclick=()=>$('firstInningsDialog').close();
  $('scoreImageDialog').addEventListener('close',()=>{if(scoreImageUrl)URL.revokeObjectURL(scoreImageUrl);scoreImageBlob=null;scoreImageUrl=null;$('scoreImagePreview').removeAttribute('src');$('saveScoreImage').removeAttribute('href')});
- const setAccountMode=creating=>{
-  $('signupFields').classList.toggle('hidden',!creating);$('cloudSignIn').classList.toggle('hidden',creating);$('cloudSignUp').classList.toggle('hidden',!creating);
-  if(!creating){$('phoneOtpFields').classList.add('hidden');phoneOtpContact=''}
-  $('accountModeToggle').textContent=creating?'Already have an account? Sign in':'Create a new account';$('cloudAuthMsg').textContent='';
- };
- $('accountModeToggle').onclick=()=>setAccountMode($('signupFields').classList.contains('hidden'));
- const signIn=async()=>{
-  const identifier=$('accountIdentifier').value.trim(),password=$('accountPassword').value;
-  if(!identifier||!password){$('cloudAuthMsg').textContent='Enter your username, email, or phone number and password.';return}
-  if(!Cloud.configured()){$('cloudAuthMsg').textContent='Cloud sync is not configured in this app. You can continue as a guest on this device.';return}
-  $('cloudSignIn').disabled=true;$('cloudAuthMsg').textContent='Signing in…';
-  try{await finishCloudSignIn(await Cloud.signIn(identifier,password))}
-  catch(error){$('cloudAuthMsg').textContent=error.message}
-  finally{$('cloudSignIn').disabled=false}
- };
- $('cloudSignIn').onclick=signIn;
- $('accountPassword').onkeydown=e=>{if(e.key==='Enter')signIn()};
- $('cloudSignUp').onclick=async()=>{
-  const username=$('accountUsername').value.trim().toLowerCase(),contact=$('accountContact').value.trim(),password=$('accountPassword').value;
-  if(!/^[a-z0-9_]{3,32}$/.test(username)){$('cloudAuthMsg').textContent='Choose a username with 3–32 letters, numbers, or underscores.';return}
-  const validContact=contact.includes('@')?/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact):/^\+[1-9]\d{7,14}$/.test(contact.replace(/[\s().-]/g,''));
-  if(!validContact){$('cloudAuthMsg').textContent='Enter a valid email address or phone number with country code (for example, +14155550123).';return}
-  if(password.length<8){$('cloudAuthMsg').textContent='Use a password with at least 8 characters.';return}
-  if(!Cloud.configured()){$('cloudAuthMsg').textContent='Cloud accounts need the Supabase project URL and public anon key in config.js.';return}
-  $('cloudSignUp').disabled=true;$('cloudAuthMsg').textContent='Creating account…';
-  try{
-   const result=await Cloud.signUp(contact,password,username);
-   if(result.session)await finishCloudSignIn(result.session);
-   else if(result.phone){phoneOtpContact=result.contact;$('phoneOtpFields').classList.remove('hidden');$('cloudAuthMsg').textContent='Enter the SMS verification code sent to your phone.'}
-   else $('cloudAuthMsg').textContent='Account created. Check your email confirmation link, then sign in.';
-  }catch(error){$('cloudAuthMsg').textContent=error.message}
-  finally{$('cloudSignUp').disabled=false}
- };
- $('verifyPhoneOtp').onclick=async()=>{
-  const code=$('phoneOtp').value.trim();
-  if(!phoneOtpContact||!code){$('cloudAuthMsg').textContent='Enter the SMS verification code.';return}
-  $('verifyPhoneOtp').disabled=true;$('cloudAuthMsg').textContent='Verifying phone number…';
-  try{await finishCloudSignIn(await Cloud.verifyPhoneOtp(phoneOtpContact,code));phoneOtpContact='';$('phoneOtpFields').classList.add('hidden')}
-  catch(error){$('cloudAuthMsg').textContent=error.message}
-  finally{$('verifyPhoneOtp').disabled=false}
- };
- $('offlineAccess').onclick=async()=>{
-  localStorage.removeItem(OFFLINE_BACKUP_SESSION_KEY);offlineBackupSession=false;cloudUser=null;cloudScope='local';cloudReady=false;cloudDirty=false;
-  state=normalizeState(await Store.load('local'));renderAll();restoreMatchSetupDraft();updateAccountUI();$('login').classList.add('hidden');resumeCurrentMatch();toast('Using this device as a guest');
- };
- const openAccountLogin=()=>{$('login').classList.remove('hidden');setAccountMode(false);$('cloudAuthMsg').textContent='';updateAccountUI()};
- $('accountBtn').onclick=()=>cloudUser&&!offlineBackupSession?signOutCloud():openAccountLogin();
- $('accountAction').onclick=()=>cloudUser&&!offlineBackupSession?signOutCloud():openAccountLogin();
- $('syncNow').onclick=()=>syncCloudNow(true);
- $('loadCloud').onclick=loadLatestCloudData;
+ setupLocalAuth();
  $('demoBtn').onclick=demo;$('clearDemo').onclick=()=>{const message=cloudUser?'Delete ALL teams, players and matches from this account and its cloud data?':'Delete ALL local teams, players and matches?';if(confirm(message)){state=Store.defaults();currentId=null;undoStack=[];save();if(cloudUser){cloudDirty=true;queueCloudSync()}toast('Local data cleared')}};
  if('serviceWorker'in navigator && location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }
@@ -376,7 +461,7 @@ function savePlayingXI(){
  if(!squadA.length||!squadB.length)return toast('Select players for both teams');
  const overs=$('matchFormat').value==='Test Match'?null:Math.max(1,Number($('matchOvers').value)||20);
  const title=$('matchTitle').value.trim()||`${team(a).name} vs ${team(b).name}`,venue=$('matchVenue').value.trim();
- state.settings.matchDraft={title,format:$('matchFormat').value,overs,venue,date:$('matchDate').value,teams:[a,b],squads:{[a]:squadA,[b]:squadB},stage:'toss'};
+ state.settings.matchDraft={title,format:$('matchFormat').value,matchType:$('matchType')?.value||'Friendly',overs,venue,date:$('matchDate').value,teams:[a,b],squads:{[a]:squadA,[b]:squadB},stage:'toss'};
  save();showTossStage();toast('Playing XI saved. Record the toss to continue.');
 }
 function showTossStage(){
@@ -394,7 +479,7 @@ function saveTossDraft(){
 }
 function restoreMatchSetupDraft(){
  const draft=state.settings.matchDraft;if(!draft||!draft.teams?.every(id=>state.teams.some(item=>item.id===id)))return;
- $('matchTitle').value=draft.title||'';$('matchFormat').value=draft.format||'T20';$('matchOvers').value=draft.overs||20;$('matchVenue').value=draft.venue||'';$('matchDate').value=draft.date||$('matchDate').value;
+ $('matchTitle').value=draft.title||'';$('matchFormat').value=draft.format||'T20';if($('matchType'))$('matchType').value=draft.matchType||'Friendly';$('matchOvers').value=draft.overs||20;$('matchVenue').value=draft.venue||'';$('matchDate').value=draft.date||$('matchDate').value;
  $('teamA').value=draft.teams[0];$('teamB').value=draft.teams[1];
  $('teamACount').value=draft.squads[draft.teams[0]]?.length||1;$('teamBCount').value=draft.squads[draft.teams[1]]?.length||1;
  $('teamACount').dataset.touched='1';$('teamBCount').dataset.touched='1';renderSquadPickers();
@@ -920,12 +1005,14 @@ function renderRecentMatches(){const recent=state.matches.slice(0,5);const list=
 function matchCard(m){
  const scores=(m.teams||[]).map(id=>{const t=team(id),inn=(m.innings||[]).find(x=>x.batting===id);return `<div class="match-side"><span class="team-mark">${esc((t?.name||'?').slice(0,1).toUpperCase())}</span><div class="match-team-name"><b>${esc(t?.name||'Team')}</b><small>${inn?`${Math.floor(inn.legal/6)}.${inn.legal%6} overs`: 'Yet to bat'}</small></div><strong>${inn?`${inn.runs}/${inn.wickets}`:'—'}</strong></div>`}).join('');
  const live=m.status==='live';
+ const paused=m.status==='paused';
+ const abandoned=m.status==='abandoned';
  const completed=m.status==='completed';
  const award=m.playerOfMatch?`<small class="match-award">Player of the Match: ${esc(playerName(m.playerOfMatch))}</small>`:'';
- return `<article class="match-card"><div class="match-card-top"><span class="match-status ${live?'is-live':'is-completed'}">${live?'● LIVE':completed?'✓ COMPLETED':'Match'}</span><span>${esc(matchFormatLabel(m))}${m.venue?` · ${esc(m.venue)}`:''}</span></div><h3>${esc(m.title)}</h3><div class="match-scoreboard">${scores}</div><div class="match-card-bottom"><div><small>${esc(m.result||m.date||'Match in progress')}</small>${award}</div><div class="actions match-card-actions"><button data-open="${esc(m.id)}" class="ghost">${live?'Open scorer':'View scorecard'} →</button>${completed?`<button data-share-match="${esc(m.id)}" class="primary">Share</button>`:''}</div></div></article>`;
+ return `<article class="match-card"><div class="match-card-top"><span class="match-status ${live?'is-live':'is-completed'}">${live?'● LIVE':paused?'Ⅱ PAUSED':abandoned?'× ABANDONED':completed?'✓ COMPLETED':'Match'}</span><span>${esc(matchFormatLabel(m))}${m.venue?` · ${esc(m.venue)}`:''}</span></div><h3>${esc(m.title)}</h3><div class="match-scoreboard">${scores}</div><div class="match-card-bottom"><div><small>${esc(m.result||m.date||'Match in progress')}</small>${award}</div><div class="actions match-card-actions"><button data-open="${esc(m.id)}" class="ghost">${live||paused?'Open scorer':'View scorecard'} →</button>${completed?`<button data-share-match="${esc(m.id)}" class="primary">Share</button>`:''}</div></div></article>`;
 }
-function bindCards(){document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{currentId=b.dataset.open;page('scorer')});document.querySelectorAll('[data-share-match]').forEach(b=>b.onclick=()=>{const match=state.matches.find(item=>item.id===b.dataset.shareMatch);if(!match||match.status!=='completed')return toast('Scorecards can be shared after the match is complete');currentId=match.id;page('scorer');openShareScorecardDialog()})}
-function renderLive(){$('liveMatches').innerHTML=state.matches.filter(m=>m.status==='live').map(matchCard).join('')||'No live matches.';bindCards()}
+function bindCards(){document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{const match=state.matches.find(item=>item.id===b.dataset.open);if(match?.status==='paused'){match.status='live';save()}currentId=b.dataset.open;page('scorer')});document.querySelectorAll('[data-share-match]').forEach(b=>b.onclick=()=>{const match=state.matches.find(item=>item.id===b.dataset.shareMatch);if(!match||match.status!=='completed')return toast('Scorecards can be shared after the match is complete');currentId=match.id;page('scorer');openShareScorecardDialog()})}
+function renderLive(){$('liveMatches').innerHTML=state.matches.filter(m=>m.status==='live'||m.status==='paused').map(matchCard).join('')||'No live matches.';bindCards()}
 function renderHistory(){const q=($('historySearch')?.value||'').toLowerCase();const arr=state.matches.filter(m=>(m.title+' '+m.venue+' '+m.teams.map(id=>team(id)?.name).join(' ')).toLowerCase().includes(q));$('historyList').innerHTML=arr.map(matchCard).join('')||'No matching matches.';bindCards()}
 function renderTeams(){
  $('teamList').innerHTML=state.teams.map(t=>`<div class="player-row career-roster-row"><div><b>${esc(t.name)}</b><small>${t.managed===false?'Opponent • match scoring':'Managed team'} • ${playersFor(t.id).length} players</small></div><button class="ghost" data-open-team-career="${esc(t.id)}">Performance</button></div>`).join('')||'<p class="muted">No teams added.</p>';
@@ -948,7 +1035,7 @@ function renderCareerHistory(){
 }
 function playerCareerStats(playerId,matchSet=state.matches){
  const player=state.players.find(p=>p.id===playerId);
- const matches=matchSet.filter(m=>{
+ const matches=matchSet.filter(m=>m.matchType!=='Friendly').filter(m=>{
   const squad=m.squads?.[player?.teamId],selected=Array.isArray(squad)?squad.includes(playerId):!m.squads&&m.teams?.includes(player?.teamId);
   const hasStats=(m.innings||[]).some(inn=>inn.batters?.[playerId]||inn.bowlers?.[playerId]||Object.values(inn.batters||{}).some(s=>s.dismissalFielder===playerId));
   return selected||hasStats;
@@ -987,7 +1074,7 @@ function renderTeamHistory(teamId){
  if(!teamId){heading.innerHTML='';summary.innerHTML='';table.innerHTML='<p class="muted">Add a team to view its match history.</p>';performance.innerHTML='';return}
  const selectedTeam=team(teamId);
  heading.innerHTML=`<div class="career-team-mark">${esc((selectedTeam?.name||'?').slice(0,1).toUpperCase())}</div><div><small>TEAM PERFORMANCE</small><h2>${esc(selectedTeam?.name||'Team')}</h2><p>${selectedTeam?.managed===false?'Opponent team':'Managed team'} · ${playersFor(teamId).length} registered players</p></div>`;
- const matches=state.matches.filter(m=>m.teams?.includes(teamId));
+ const matches=state.matches.filter(m=>m.teams?.includes(teamId)&&m.matchType!=='Friendly');
  const complete=matches.filter(m=>m.status==='completed'),live=matches.filter(m=>m.status==='live');
  const outcomes=complete.map(m=>teamOutcome(m,teamId)),battingInnings=matches.flatMap(m=>(m.innings||[]).filter(inn=>inn.batting===teamId)),bowlingInnings=matches.flatMap(m=>(m.innings||[]).filter(inn=>inn.bowling===teamId));
  const wins=outcomes.filter(x=>x==='win').length,losses=outcomes.filter(x=>x==='loss').length,ties=outcomes.filter(x=>x==='tie').length;
@@ -1037,7 +1124,7 @@ function renderTournaments(){
  $('tournamentList').innerHTML=state.tournaments.map(t=>`<div class="tournament-row"><span class="tournament-icon">🏆</span><div><b>${esc(t.name)}</b><small>Cricket competition</small></div></div>`).join('')||'<p class="muted">No tournaments yet. Create one to get started.</p>';
  const stats=new Map();
  const rowFor=id=>{if(!stats.has(id))stats.set(id,{id,played:0,wins:0,losses:0,ties:0,points:0,runsFor:0,ballsFor:0,runsAgainst:0,ballsAgainst:0});return stats.get(id)};
- state.matches.filter(m=>m.status==='completed'&&m.teams?.length===2&&m.innings?.length>=2).forEach(m=>{
+ state.matches.filter(m=>m.status==='completed'&&m.matchType!=='Friendly'&&m.teams?.length===2&&m.innings?.length>=2).forEach(m=>{
   const first=m.innings[0],second=m.innings[1],a=rowFor(first.batting),b=rowFor(second.batting);
   a.played++;b.played++;
   if(first.runs===second.runs){a.ties++;b.ties++;a.points++;b.points++}

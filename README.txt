@@ -6,12 +6,12 @@ WHAT CHANGED
 - The hamburger/drawer menu has been removed. All key sections are accessible through the Home tiles and bottom navigation.
 - Home dashboard has tiles for Live Matches, Tournaments, Points Table, Match Results, Recent Matches, Start Match and Team & Player History.
 - Team & Player History is available from Home or Teams & Players. Select a team to see its match-by-match scores and results, or a player to see career totals and batting/bowling figures for every recorded match.
-- The Profile tab and profile pictures open the current user's own profile. Cloud accounts keep profile details separate; an account without a chosen name uses its username by default. Users may change only their own name/profile photo; the CRICDAIRY brand picture is fixed to assets/app-display.jpg and has no in-app edit control.
-- Local admin/password login has been removed. The app opens directly in guest mode; cloud sign-in is optional. Accounts sign in with username, email, or phone plus password; new accounts register a username and one verified email or phone. Phone signup requires a configured Supabase SMS provider.
-- Existing accounts can choose a username from Settings & Help while signed in; their current email/phone login remains available.
-- Cloud accounts are private per account. New accounts can manage one team; opponent teams can be added for match scoring. Existing accounts keep their existing multi-team data.
-- Guest data is stored only on the current device. Sign in with the same account on each device to sync and restore account data; after reinstalling, sign in again to restore cloud data. Local browser storage can be cleared or removed on uninstall, so guest data is not guaranteed to survive.
-- Cloud sync controls are in Settings & Help. When signed in, changes sync automatically while online; use Sync now or Load latest data to manage syncing explicitly. This device keeps its saved account copy available offline.
+- The Profile tab and profile pictures open the current user's profile. The CRICDAIRY brand picture is fixed to assets/app-display.jpg.
+- First launch shows a welcome screen with Local Login, Create Account, Forgot Password and Continue as Guest.
+- Local profiles use salted PBKDF2 password and recovery-answer hashes stored in IndexedDB. No plain-text password is stored.
+- Guest data and local profile data are stored separately on the device.
+- Local profiles and Guest mode are fully offline. Supabase/cloud controls are no longer part of the local app workflow.
+- Settings now includes appearance, default format, scoring layout, commentary language/effects, screen lock, local storage information and full backup/restore. Settings and local profiles are saved only on this device.
 - Dark navy / electric cyan / emerald visual theme.
 - Existing local scoring, player/team management, match history, tournament starter, profile and scorecard export features are retained.
 - Advanced scorer keeps striker star + green border and the Change Strike control swaps striker/non-striker selection.
@@ -44,16 +44,9 @@ RUN
    python -m http.server 8000
 4. Open http://localhost:8000 in your browser.
 
-ACCOUNT BACKEND SETUP
-Cloud accounts require a Supabase project. The project URL and public anon/publishable key are currently blank in config.js; add those values there before using online signup, sign-in, or sync. Do not put a service-role key in config.js.
-
-1. Run supabase-schema.sql in the Supabase SQL editor. It creates private per-account storage, username records, and the one-managed-team rule for new accounts. Existing accounts are kept without the new team limit.
-2. Deploy the username sign-in Edge Function from this project with the Supabase CLI:
-   supabase functions deploy username-sign-in --no-verify-jwt
-   The function uses Supabase's server-side SUPABASE_SERVICE_ROLE_KEY; never expose that key to the browser.
-3. Enable email confirmation and configure an SMS provider in Supabase Auth for phone signup/verification.
-4. Configure config.js with the Supabase project URL and public anon/publishable key.
-5. Serve the app over HTTPS (or localhost during development). Service workers and secure offline cryptography require a secure context.
+LOCAL ACCOUNT SETUP
+No account backend is required. Create a local profile from the welcome screen, enter a recovery answer, and use it only on this device.
+Profiles, sessions and match data remain local. WebCrypto/PBKDF2 password hashing requires a secure context such as HTTPS or localhost.
 
 INSTALL & USE OFFLINE
 This is an offline-first installable Progressive Web App. Serve it from
@@ -61,17 +54,16 @@ localhost for development or from an HTTPS host for installation. Open the
 site once while online so Chrome can cache the app shell, styles, scripts,
 images and install icons. In Chrome, use the Install App button when offered,
 or the browser menu > Cast, save and share > Install page as app. Scoring,
-teams and history remain usable offline. Online sign-in and cloud sync need
-internet. Guest records remain separate from account records. Sign in with the
-same account on another phone or after reinstalling, then load the latest cloud
-data if needed. The app requests persistent browser storage where supported,
-but this cannot guarantee guest data will survive uninstall or browser cleanup.
+teams and history remain usable offline. No internet login or cloud sync is
+used. Guest records remain separate from local profile records. Export a full
+backup before reinstalling or clearing browser data. The app requests persistent
+browser storage where supported, but browser cleanup or uninstall can still
+remove local data.
 
 IMPORTANT
-Cloud sync is optional and requires the Supabase project configuration and
-backend steps above. Without that configuration, use the app locally as a
-guest; the account controls remain unavailable. Biometric/passkey sign-in is
-not implemented; it needs separate WebAuthn setup. Scorecard images are
+Internet and cloud synchronization are not used for local app access. Guest and
+local account use work offline. Biometric/passkey sign-in is not implemented;
+it needs separate WebAuthn setup. Scorecard images are
 generated locally and PDFs use the browser's print dialog. Printed scorecards
 contain a text-only CRICDAIRY heading and no profile/logo pictures.
 This starter does not implement complete tournament automation or every
