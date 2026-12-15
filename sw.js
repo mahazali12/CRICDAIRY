@@ -1,4 +1,4 @@
-const CACHE='cricdairy-v102';
+const CACHE='cricdairy-v104';
 const ASSETS=['./','./index.html','./style.css','./mobile-only.css','./db.js','./app.js','./manifest.json','./assets/admin-profile.jpg','./assets/app-display.jpg','./assets/app-icon-192.png','./assets/app-icon-512.png'];
 self.addEventListener('install',event=>{
  event.waitUntil((async()=>{
