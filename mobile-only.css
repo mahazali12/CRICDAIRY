@@ -160,6 +160,7 @@ table { min-width: 420px; }
 .home-appearance-panel{margin:12px 0 20px}.home-appearance-panel .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .settings-tile .tile-icon{color:#b58cff;text-shadow:0 0 12px #b58cff66}
 .local-account-panel .profile-list{display:grid;grid-template-columns:1fr;gap:8px;margin-top:10px}.profile-switch{width:100%;text-align:left}
+.scorer-title-head{align-items:flex-start!important}.match-settings-top{flex:0 0 auto;min-height:40px!important;padding:8px 10px!important;font-size:11px;color:#7ceef1;border-color:#1a6d82!important}.match-settings-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.match-settings-actions button{min-width:0;padding:9px 5px;font-size:11px}.fall-of-wicket-list{display:flex;flex-wrap:wrap;gap:7px}.fall-of-wicket-list span{min-width:48px;padding:7px 9px;text-align:center;border:1px solid #1b6078;border-radius:9px;background:#08243a;color:#dffbff;font-size:12px;font-weight:800}
 
 .bottom-nav {
   position: fixed !important;

@@ -326,11 +326,11 @@ function setup(){
  document.querySelectorAll('dialog').forEach(dialog=>dialog.addEventListener('close',()=>setTimeout(showNextCelebration,0)));
  if($('pauseMatch'))$('pauseMatch').onclick=()=>{
   const m=activeMatch();if(!m||m.status!=='live')return;
-  m.status='paused';m.pausedAt=Date.now();save();page('live');toast('Match paused and saved');
+  m.status='paused';m.pausedAt=Date.now();save();$('matchSettingsDialog')?.close();page('live');toast('Match paused and saved');
  };
  if($('abandonMatch'))$('abandonMatch').onclick=()=>{
   const m=activeMatch();if(!m||m.status==='completed')return;if(!confirm('Abandon this match? You can keep it in history and cannot normally resume scoring.'))return;
-  m.status='abandoned';m.abandonedAt=Date.now();save();page('history');toast('Match abandoned and saved');
+  m.status='abandoned';m.abandonedAt=Date.now();save();$('matchSettingsDialog')?.close();page('history');toast('Match abandoned and saved');
  };
  setupLocalAuth();
  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;$('installApp').classList.remove('hidden')});
@@ -353,7 +353,7 @@ function setup(){
  $('createMatchAfterToss').onclick=startMatch;
  $('editPlayingXI').onclick=()=>{$('matchTossStage').classList.add('hidden');$('matchDetailsStage').classList.remove('hidden')};
  $('tossWinner').onchange=saveTossDraft;$('tossDecision').onchange=saveTossDraft;
- $('addMatchPlayer').onclick=()=>openAddMatchPlayerDialog(false);
+ if($('addMatchPlayer'))$('addMatchPlayer').onclick=()=>{$('matchSettingsDialog')?.close();openAddMatchPlayerDialog(false)};
  $('addMatchPlayerFromStart').onclick=()=>openAddMatchPlayerDialog(true);
  $('cancelAddMatchPlayer').onclick=()=>$('addMatchPlayerDialog').close();
  $('saveMatchPlayer').onclick=saveMatchPlayer;
@@ -393,6 +393,13 @@ function setup(){
  $('shareScoreImageOption').onclick=()=>{$('shareScorecardDialog').close();downloadScoreImage()};
  $('shareScorePdfOption').onclick=()=>{$('shareScorecardDialog').close();shareScorecardPdf()};
  $('closeShareScorecard').onclick=()=>$('shareScorecardDialog').close();
+ if($('topMatchSettings'))$('topMatchSettings').onclick=()=>{
+  $('matchScoringLayout').value=state.settings.scoringLayout||'normal';
+  $('matchCommentarySetting').value=state.settings.commentary===false?'off':'on';
+  $('matchCommentaryLang').value=state.settings.commentaryLang||'ur';
+  $('matchScreenLock').value=state.settings.screenLock===true?'on':'off';
+  $('matchSettingsDialog').showModal();
+ };
  if($('openMatchSettings'))$('openMatchSettings').onclick=()=>{
   $('matchScoringLayout').value=state.settings.scoringLayout||'normal';
   $('matchCommentarySetting').value=state.settings.commentary===false?'off':'on';
@@ -592,8 +599,8 @@ function confirmPlayerChange(){
  save();renderScorer();$('playerChangeDialog').close();toast(`${slot==='bowler'?'Bowler':slot==='striker'?'Batter': 'Batter'} selected`);
  if(m.pendingSelections?.length)openNextPendingSelection();
 }
-function newInnings(bat,bowl){return {batting:bat,bowling:bowl,runs:0,wickets:0,legal:0,balls:[],batters:{},bowlers:{},extras:{wide:0,noball:0,bye:0,legbye:0,overthrow:0,penalty:0},partnership:0,partnershipBalls:0,wicketStreak:0,wicketStreakBowler:''}}
-function getInnings(m){const inn=m.innings[m.current];if(!inn.extras)inn.extras={};if(!Object.prototype.hasOwnProperty.call(inn.extras,'overthrow'))inn.extras.overthrow=0;if(!Number.isFinite(inn.partnershipBalls))inn.partnershipBalls=0;return inn}
+function newInnings(bat,bowl){return {batting:bat,bowling:bowl,runs:0,wickets:0,legal:0,balls:[],batters:{},bowlers:{},fallOfWickets:[],extras:{wide:0,noball:0,bye:0,legbye:0,overthrow:0,penalty:0},partnership:0,partnershipBalls:0,wicketStreak:0,wicketStreakBowler:''}}
+function getInnings(m){const inn=m.innings[m.current];if(!inn.extras)inn.extras={};if(!Object.prototype.hasOwnProperty.call(inn.extras,'overthrow'))inn.extras.overthrow=0;if(!Number.isFinite(inn.partnershipBalls))inn.partnershipBalls=0;if(!Array.isArray(inn.fallOfWickets))inn.fallOfWickets=[];return inn}
 function bowlerOverLimit(m){
  const formatCaps={T10:2,T20:4,'ODI 50 Overs':10},formatCap=formatCaps[m.format];
  if(!formatCap)return null;
@@ -729,6 +736,8 @@ function wicket(kind,outId,_nextBatter=null,fielderId=null){
  const outSlot=outId===m.striker?'striker':'non';
  const b=batter(inn,outId),bw=bowler(inn,m.bowler),bowlerCredited=!['Run Out','Retired Out','Timed Out','Retired Hurt','Obstructing the Field'].includes(kind);b.out=true;b.dismissal=kind;b.dismissalFielder=fielderId||'';b.dismissalBowler=bowlerCredited?m.bowler:'';b.balls++;
  inn.wickets++;inn.partnership=0;inn.partnershipBalls=0;
+ if(!Array.isArray(inn.fallOfWickets))inn.fallOfWickets=[];
+ inn.fallOfWickets.push({runs:inn.runs,wickets:inn.wickets});
  if(bowlerCredited){
   bw.wickets++;
   inn.wicketStreak=inn.wicketStreakBowler===m.bowler?(inn.wicketStreak||0)+1:1;
@@ -871,9 +880,9 @@ function dismissalText(stats){
 function renderScorecard(inn,targetId='scorecard'){const rows=Object.entries(inn.batters).map(([id,s])=>`<tr><td>${esc(playerName(id))}</td><td>${s.runs}</td><td>${s.balls}</td><td>${s.fours}</td><td>${s.sixes}</td><td>${s.balls?(s.runs/s.balls*100).toFixed(1):'0.0'}</td><td>${esc(dismissalText(s))}</td></tr>`).join('');const br=Object.entries(inn.bowlers).map(([id,s])=>`<tr><td>${esc(playerName(id))}</td><td>${Math.floor(s.legal/6)}.${s.legal%6}</td><td>${s.maidens}</td><td>${s.runs}</td><td>${s.wickets}</td><td>${s.legal?(s.runs/(s.legal/6)).toFixed(2):'0.00'}</td></tr>`).join('');const m=activeMatch(),award=m?.playerOfMatch?`<p class="player-of-match-award"><b>Player of the Match:</b> ${esc(playerName(m.playerOfMatch))}</p>`:'';$(targetId).innerHTML=`<h3>${esc(team(inn.batting)?.name||'Batting')} — ${inn.runs}/${inn.wickets}</h3><div class="table-wrap"><table><thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th><th>Dismissal</th></tr></thead><tbody>${rows||'<tr><td colspan="7">No batting data yet</td></tr>'}</tbody></table></div><h3>Bowling</h3><div class="table-wrap"><table><thead><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr></thead><tbody>${br||'<tr><td colspan="6">No bowling data yet</td></tr>'}</tbody></table></div><p class="hint">Extras: ${Object.entries(inn.extras).map(([k,v])=>`${k} ${v}`).join(' • ')}</p>${award}`}
 function renderFallOfWickets(inn){
  const box=$('fallOfWickets');if(!box)return;
- const wickets=Object.entries(inn.batters||{}).filter(([,stats])=>stats.out).map(([id,stats])=>`${stats.runs}/${stats.balls} · ${playerName(id)} · ${dismissalText(stats)}`);
+ const wickets=(inn.fallOfWickets||[]).map(item=>`${item.runs}/${item.wickets}`);
  box.classList.toggle('hidden',wickets.length===0);
- box.innerHTML=wickets.length?`<h3>Fall of Wickets</h3><p class="hint">${wickets.join('  •  ')}</p>`:'';
+ box.innerHTML=wickets.length?`<h3>Fall of Wickets</h3><div class="fall-of-wicket-list">${wickets.map(value=>`<span>${esc(value)}</span>`).join('')}</div>`:'';
 }
 function renderLiveCommentary(inn){
  const box=$('liveCommentary');if(!box)return;
